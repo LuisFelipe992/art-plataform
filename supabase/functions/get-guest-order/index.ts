@@ -72,6 +72,47 @@ Deno.serve(async (req) => {
       .select('id, payment_connection_id, provider, provider_payment_id, status, amount, currency, pix_qr_code, pix_qr_code_base64')
       .eq('order_id', order.id);
 
+    // Conciliação server-to-server automática para Mercado Pago se ainda estiver pending
+    if (order.status === 'pending_payment' && payments && payments.length > 0) {
+      const mpPending = payments.find(
+        (p) => p.provider === 'mercado_pago' && p.status === 'pending' && p.provider_payment_id
+      );
+      if (mpPending) {
+        const { data: secretRow } = await admin
+          .from('payment_connection_secrets')
+          .select('credential_secret_reference')
+          .eq('connection_id', mpPending.payment_connection_id)
+          .maybeSingle();
+
+        if (secretRow?.credential_secret_reference) {
+          const mpRes = await fetch(
+            `https://api.mercadopago.com/v1/payments/${encodeURIComponent(mpPending.provider_payment_id)}`,
+            { headers: { Authorization: `Bearer ${secretRow.credential_secret_reference}` } }
+          );
+          if (mpRes.ok) {
+            const mpPay = await mpRes.json();
+            if (mpPay?.status === 'approved') {
+              await admin.rpc('process_payment_webhook_event', {
+                p_store_id: order.store_id,
+                p_connection_id: mpPending.payment_connection_id,
+                p_provider: 'mercado_pago',
+                p_provider_event_id: `mp_${mpPay.id}_approved`,
+                p_provider_payment_id: String(mpPay.id),
+                p_event_type: 'payment.approved',
+                p_target_status: 'paid',
+                p_amount: Number(mpPay.transaction_amount),
+                p_currency: String(mpPay.currency_id ?? 'BRL'),
+                p_payload_redacted: { id: mpPay.id, status: mpPay.status, source: 'poll_reconcile' },
+                p_worker_id: 'poll-reconcile',
+              });
+              order.status = 'paid';
+              order.paid_amount = order.total;
+            }
+          }
+        }
+      }
+    }
+
     const connIds = (payments ?? []).map((p) => p.payment_connection_id).filter(Boolean);
     const { data: connections } =
       connIds.length > 0
