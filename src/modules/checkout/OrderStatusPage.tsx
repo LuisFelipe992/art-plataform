@@ -136,7 +136,16 @@ export function OrderStatusPage() {
                   {activeConn.provider === 'pix_manual' && (
                     <>
                       <p style={{ margin: 0 }}><strong>Pix — Titular:</strong> {activeConn.details?.holder_name || 'Loja'}</p>
-                      <p style={{ margin: 0 }}><strong>Chave Pix:</strong> <code>{activeConn.details?.pix_key}</code></p>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+                        <span><strong>Chave Pix:</strong> <code>{activeConn.details?.pix_key}</code></span>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => void navigator.clipboard?.writeText(activeConn.details?.pix_key ?? '')}
+                        >
+                          Copiar chave Pix
+                        </button>
+                      </div>
                     </>
                   )}
                   {activeConn.provider === 'bank_transfer' && (

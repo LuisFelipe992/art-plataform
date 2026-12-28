@@ -146,12 +146,13 @@ Deno.serve(async (req) => {
     );
     if (itemsErr) throw new Error(itemsErr.message);
 
-    // Se houver conexão de pagamento ativa, cria o registro de pagamento pendente
+    // Se houver conexão de pagamento ativa (excluindo sandbox), cria o registro de pagamento pendente
     let connQuery = admin
       .from('payment_connections')
       .select('id, provider, details')
       .eq('store_id', storeId)
-      .eq('status', 'active');
+      .eq('status', 'active')
+      .neq('provider', 'sandbox');
 
     if (paymentConnectionId) {
       connQuery = connQuery.eq('id', paymentConnectionId);
