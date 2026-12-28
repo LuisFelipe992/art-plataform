@@ -1,30 +1,28 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Link2, Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 
-type PaymentMethodKind = 'pix_manual' | 'bank_transfer' | 'paypal' | 'mercado_pago' | 'asaas' | 'efi';
+type ManualMethodKind = 'pix_manual' | 'bank_transfer' | 'paypal';
 
 interface PaymentConnectionRow {
   id: string;
   store_id: string;
-  provider: PaymentMethodKind | string;
+  provider: string;
   status: string;
   external_account_reference: string | null;
   details: Record<string, string>;
 }
 
 const PROVIDER_LABELS: Record<string, string> = {
-  pix_manual: 'Pix (Chave do Lojista)',
-  bank_transfer: 'Transferência Bancária',
-  paypal: 'PayPal',
-  mercado_pago: 'Mercado Pago (Confirmação Automática)',
-  asaas: 'Asaas (Confirmação Automática)',
-  efi: 'Efí / Gerencianet (Confirmação Automática)',
+  mercado_pago: 'Mercado Pago (Pix Automático)',
+  pix_manual: 'Pix (Chave do Lojista — Manual)',
+  bank_transfer: 'Transferência Bancária (Manual)',
+  paypal: 'PayPal (Manual)',
 };
 
 export function PaymentSettingsAdminTab({ storeId }: { storeId: string }) {
   const [connections, setConnections] = useState<PaymentConnectionRow[]>([]);
-  const [provider, setProvider] = useState<PaymentMethodKind>('pix_manual');
+  const [provider, setProvider] = useState<ManualMethodKind>('pix_manual');
   const [holderName, setHolderName] = useState('');
   const [pixKey, setPixKey] = useState('');
   const [bankName, setBankName] = useState('');
@@ -34,6 +32,7 @@ export function PaymentSettingsAdminTab({ storeId }: { storeId: string }) {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [connectingMp, setConnectingMp] = useState(false);
 
   async function loadConnections() {
     const { data, error: err } = await supabase
@@ -50,9 +49,48 @@ export function PaymentSettingsAdminTab({ storeId }: { storeId: string }) {
 
   useEffect(() => {
     void loadConnections();
+    const params = new URLSearchParams(window.location.search);
+    const mpStatus = params.get('mp');
+    if (mpStatus === 'connected') {
+      setFeedback('Mercado Pago conectado com sucesso! Pix automático ativo na sua loja.');
+    } else if (mpStatus) {
+      setError(`Não foi possível concluir a conexão com o Mercado Pago (${mpStatus}).`);
+    }
   }, [storeId]);
 
-  async function handleSave(e: FormEvent) {
+  async function handleConnectMercadoPago() {
+    setError(null);
+    setFeedback(null);
+    setConnectingMp(true);
+    try {
+      const { data, error: fnErr } = await supabase.functions.invoke('mp-oauth-start', {
+        body: {
+          storeId,
+          returnUrl: `${window.location.origin}/dashboard`,
+        },
+      });
+
+      if (fnErr || !data?.authUrl) {
+        let msg = fnErr?.message ?? data?.error ?? 'Erro ao iniciar conexão com Mercado Pago.';
+        if (fnErr && typeof (fnErr as { context?: { json?: () => Promise<{ error?: string }> } }).context?.json === 'function') {
+          try {
+            const errBody = await (fnErr as { context: { json: () => Promise<{ error?: string }> } }).context.json();
+            if (errBody?.error) msg = errBody.error;
+          } catch {
+            // fallback
+          }
+        }
+        throw new Error(msg);
+      }
+
+      window.location.href = data.authUrl;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao conectar Mercado Pago.');
+      setConnectingMp(false);
+    }
+  }
+
+  async function handleSaveManual(e: FormEvent) {
     e.preventDefault();
     setError(null);
     setFeedback(null);
@@ -79,18 +117,13 @@ export function PaymentSettingsAdminTab({ storeId }: { storeId: string }) {
         if (!paypalEmail.trim()) throw new Error('Informe o e-mail ou link do PayPal.');
         details = { paypal_email: paypalEmail.trim(), holder_name: holderName.trim() };
         ref = paypalEmail.trim();
-      } else {
-        details = { holder_name: holderName.trim(), mode: 'webhook_auto' };
-        ref = holderName.trim() || provider;
       }
-
-      const isManual = provider === 'pix_manual' || provider === 'bank_transfer' || provider === 'paypal';
 
       const { error: upErr } = await supabase.from('payment_connections').upsert(
         {
           store_id: storeId,
           provider,
-          status: isManual ? 'active' : 'pending',
+          status: 'active',
           external_account_reference: ref,
           details,
         },
@@ -98,11 +131,7 @@ export function PaymentSettingsAdminTab({ storeId }: { storeId: string }) {
       );
       if (upErr) throw new Error(upErr.message);
 
-      setFeedback(
-        isManual
-          ? `${PROVIDER_LABELS[provider]} salvo e ativado na vitrine!`
-          : `${PROVIDER_LABELS[provider]} registrado! Configure a API Key nos Secrets do Supabase e o Webhook para confirmação automática.`
-      );
+      setFeedback(`${PROVIDER_LABELS[provider]} salvo e ativado na vitrine!`);
       setPixKey('');
       setBankName('');
       setAgency('');
@@ -133,150 +162,133 @@ export function PaymentSettingsAdminTab({ storeId }: { storeId: string }) {
   }
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.5rem', marginTop: '1.5rem' }}>
-      <form className="form-stack" style={{ marginTop: 0 }} onSubmit={handleSave}>
-        <h3>Adicionar Forma de Recebimento</h3>
-        <p className="muted" style={{ margin: 0 }}>
-          Configure sua chave Pix, conta bancária ou PayPal para receber diretamente dos clientes.
-        </p>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', marginTop: '1.5rem' }}>
+      {error && <div className="alert alert-error" role="alert">{error}</div>}
+      {feedback && <div className="alert alert-success" role="status">{feedback}</div>}
 
-        {error && <div className="alert alert-error" role="alert">{error}</div>}
-        {feedback && <div className="alert alert-success" role="status">{feedback}</div>}
-
-        <div className="field">
-          <label htmlFor="pay-provider">Tipo de recebimento</label>
-          <select
-            id="pay-provider"
-            value={provider}
-            onChange={(e) => setProvider(e.target.value as PaymentMethodKind)}
-            style={{ minHeight: '44px', padding: '0.5rem' }}
+      <div className="card" style={{ background: 'var(--color-surface-alt)', padding: '1.25rem' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '1rem' }}>
+          <div>
+            <h3 style={{ marginBottom: '0.25rem' }}>Pix Automático (1-Clique)</h3>
+            <p className="muted" style={{ margin: 0 }}>
+              Conecte sua conta Mercado Pago em 1 clique para gerar QR Code Pix dinâmico e liberar downloads automaticamente.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={connectingMp}
+            onClick={() => void handleConnectMercadoPago()}
           >
-            <option value="pix_manual">Pix (Chave Pix — confirmação manual)</option>
-            <option value="bank_transfer">Conta Bancária (TED / Transferência — manual)</option>
-            <option value="paypal">PayPal (E-mail / Link — manual)</option>
-            <option value="mercado_pago">Mercado Pago (Pix/Cartão automático via Webhook)</option>
-            <option value="asaas">Asaas (Pix/Boleto/Cartão automático via Webhook)</option>
-            <option value="efi">Efí / Gerencianet (Pix automático via Webhook)</option>
-          </select>
+            <Link2 size={16} />
+            {connectingMp ? 'Redirecionando...' : 'Conectar com Mercado Pago'}
+          </button>
         </div>
+      </div>
 
-        {(provider === 'mercado_pago' || provider === 'asaas' || provider === 'efi') && (
-          <div className="alert alert-success" style={{ margin: 0 }}>
-            <strong>Webhook automático:</strong> aponte o painel do provedor para{' '}
-            <code>https://gahbkrpaciafkdmtrcba.supabase.co/functions/v1/payment-webhook</code>
-          </div>
-        )}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.5rem' }}>
+        <form className="form-stack" style={{ marginTop: 0 }} onSubmit={handleSaveManual}>
+          <h3>Recebimento Direto (Confirmação Manual)</h3>
+          <p className="muted" style={{ margin: 0 }}>
+            Opcional: cadastre sua Chave Pix, Conta Bancária ou PayPal para receber diretamente e confirmar na aba Pedidos.
+          </p>
 
-        <div className="field">
-          <label htmlFor="pay-holder">Nome do titular / favorecido</label>
-          <input
-            id="pay-holder"
-            type="text"
-            required
-            value={holderName}
-            onChange={(e) => setHolderName(e.target.value)}
-            placeholder="Ex.: Luis Felipe"
-          />
-        </div>
-
-        {provider === 'pix_manual' && (
           <div className="field">
-            <label htmlFor="pay-pix-key">Chave Pix (CPF, CNPJ, E-mail, Telefone ou Aleatória)</label>
+            <label htmlFor="pay-provider">Tipo de recebimento</label>
+            <select
+              id="pay-provider"
+              value={provider}
+              onChange={(e) => setProvider(e.target.value as ManualMethodKind)}
+            >
+              <option value="pix_manual">Pix (Chave Pix)</option>
+              <option value="bank_transfer">Conta Bancária (TED / Transferência)</option>
+              <option value="paypal">PayPal (E-mail / Link)</option>
+            </select>
+          </div>
+
+          <div className="field">
+            <label htmlFor="pay-holder">Nome do titular / favorecido</label>
             <input
-              id="pay-pix-key"
+              id="pay-holder"
               type="text"
               required
-              value={pixKey}
-              onChange={(e) => setPixKey(e.target.value)}
-              placeholder="Ex.: seuemail@gmail.com"
+              value={holderName}
+              onChange={(e) => setHolderName(e.target.value)}
+              placeholder="Ex.: Luis Felipe"
             />
           </div>
-        )}
 
-        {provider === 'bank_transfer' && (
-          <>
+          {provider === 'pix_manual' && (
             <div className="field">
-              <label htmlFor="pay-bank">Banco</label>
+              <label htmlFor="pay-pix-key">Chave Pix</label>
               <input
-                id="pay-bank"
+                id="pay-pix-key"
                 type="text"
                 required
-                value={bankName}
-                onChange={(e) => setBankName(e.target.value)}
-                placeholder="Ex.: Nubank / Itaú / Banco do Brasil"
+                value={pixKey}
+                onChange={(e) => setPixKey(e.target.value)}
+                placeholder="CPF, CNPJ, E-mail, Telefone ou Aleatória"
               />
             </div>
+          )}
+
+          {provider === 'bank_transfer' && (
+            <>
+              <div className="field">
+                <label htmlFor="pay-bank">Banco</label>
+                <input id="pay-bank" type="text" required value={bankName} onChange={(e) => setBankName(e.target.value)} />
+              </div>
+              <div className="field">
+                <label htmlFor="pay-agency">Agência</label>
+                <input id="pay-agency" type="text" value={agency} onChange={(e) => setAgency(e.target.value)} />
+              </div>
+              <div className="field">
+                <label htmlFor="pay-account">Conta com dígito</label>
+                <input id="pay-account" type="text" required value={account} onChange={(e) => setAccount(e.target.value)} />
+              </div>
+            </>
+          )}
+
+          {provider === 'paypal' && (
             <div className="field">
-              <label htmlFor="pay-agency">Agência</label>
-              <input
-                id="pay-agency"
-                type="text"
-                value={agency}
-                onChange={(e) => setAgency(e.target.value)}
-                placeholder="0001"
-              />
+              <label htmlFor="pay-paypal">E-mail ou link PayPal.me</label>
+              <input id="pay-paypal" type="text" required value={paypalEmail} onChange={(e) => setPaypalEmail(e.target.value)} />
             </div>
-            <div className="field">
-              <label htmlFor="pay-account">Conta com dígito</label>
-              <input
-                id="pay-account"
-                type="text"
-                required
-                value={account}
-                onChange={(e) => setAccount(e.target.value)}
-                placeholder="123456-7"
-              />
-            </div>
-          </>
-        )}
+          )}
 
-        {provider === 'paypal' && (
-          <div className="field">
-            <label htmlFor="pay-paypal">E-mail do PayPal ou link PayPal.me</label>
-            <input
-              id="pay-paypal"
-              type="text"
-              required
-              value={paypalEmail}
-              onChange={(e) => setPaypalEmail(e.target.value)}
-              placeholder="seuemail@paypal.com"
-            />
-          </div>
-        )}
+          <button type="submit" className="btn btn-secondary" disabled={saving}>
+            {saving ? 'Salvando...' : 'Salvar forma direta'}
+          </button>
+        </form>
 
-        <button type="submit" className="btn btn-primary" disabled={saving}>
-          {saving ? 'Salvando...' : 'Salvar forma de pagamento'}
-        </button>
-      </form>
-
-      <div>
-        <h3>Formas de Pagamento Ativas ({connections.length})</h3>
-        {connections.length === 0 ? (
-          <p className="muted">Nenhuma forma de pagamento cadastrada ainda. Adicione Pix, Conta ou PayPal ao lado.</p>
-        ) : (
-          <ul className="store-list">
-            {connections.map((c) => (
-              <li key={c.id} className="store-item">
-                <div>
-                  <strong>{PROVIDER_LABELS[c.provider] ?? c.provider}</strong>
-                  <div className="muted">
-                    {c.details?.holder_name ? `${c.details.holder_name} • ` : ''}
-                    {c.external_account_reference}
+        <div>
+          <h3>Formas de Pagamento Ativas ({connections.length})</h3>
+          {connections.length === 0 ? (
+            <p className="muted">Nenhuma forma de pagamento cadastrada ainda.</p>
+          ) : (
+            <ul className="store-list">
+              {connections.map((c) => (
+                <li key={c.id} className="store-item">
+                  <div>
+                    <strong>{PROVIDER_LABELS[c.provider] ?? c.provider}</strong>
+                    <div className="muted">
+                      {c.details?.holder_name ? `${c.details.holder_name} • ` : ''}
+                      {c.external_account_reference ? `Conta: ${c.external_account_reference}` : c.status}
+                    </div>
                   </div>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => void handleRemove(c.id)}
-                  aria-label={`Remover ${PROVIDER_LABELS[c.provider] ?? c.provider}`}
-                >
-                  <Trash2 size={16} />
-                  Remover
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => void handleRemove(c.id)}
+                  >
+                    <Trash2 size={16} />
+                    Remover
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
     </div>
   );

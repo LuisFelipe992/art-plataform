@@ -18,6 +18,7 @@ interface PublicPaymentMethod {
 }
 
 const LABELS: Record<string, string> = {
+  mercado_pago: 'Pix Instantâneo (Mercado Pago)',
   pix_manual: 'Pix',
   bank_transfer: 'Transferência Bancária',
   paypal: 'PayPal',
@@ -42,7 +43,7 @@ export function CheckoutPage() {
       .select('id, provider, external_account_reference, details')
       .eq('store_id', store.id)
       .eq('status', 'active')
-      .in('provider', ['pix_manual', 'bank_transfer', 'paypal'])
+      .in('provider', ['mercado_pago', 'pix_manual', 'bank_transfer', 'paypal'])
       .then(({ data }) => {
         const list = (data ?? []) as PublicPaymentMethod[];
         setMethods(list);

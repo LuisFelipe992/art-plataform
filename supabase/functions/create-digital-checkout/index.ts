@@ -161,19 +161,74 @@ Deno.serve(async (req) => {
     const { data: activeConn } = await connQuery.limit(1).maybeSingle();
 
     if (activeConn) {
-      const method = activeConn.provider === 'pix_manual' ? 'pix' : 'other';
-      await admin.from('payments').insert({
-        store_id: storeId,
-        order_id: order.id,
-        payment_connection_id: activeConn.id,
-        provider: activeConn.provider,
-        provider_payment_id: `manual_${order.id.replace(/-/g, '').slice(0, 16)}`,
-        status: 'pending',
-        amount: order.total,
-        currency: order.currency,
-        payment_method: method,
-        idempotency_key: `chk_${order.id}`,
-      });
+      if (activeConn.provider === 'mercado_pago') {
+        const { data: secretRow } = await admin
+          .from('payment_connection_secrets')
+          .select('credential_secret_reference')
+          .eq('connection_id', activeConn.id)
+          .maybeSingle();
+
+        const accessToken = secretRow?.credential_secret_reference;
+        if (!accessToken) {
+          throw new Error('Credencial do Mercado Pago não encontrada para esta loja.');
+        }
+
+        const notificationUrl = `${supabaseUrl}/functions/v1/payment-webhook?connectionId=${activeConn.id}`;
+        const mpRes = await fetch('https://api.mercadopago.com/v1/payments', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+            'X-Idempotency-Key': `chk_${order.id}`,
+          },
+          body: JSON.stringify({
+            transaction_amount: Number(order.total),
+            description: `Pedido ${order.order_number}`,
+            payment_method_id: 'pix',
+            external_reference: order.id,
+            notification_url: notificationUrl,
+            payer: {
+              email: emailNormalized,
+              first_name: customerName.trim().split(' ')[0] || 'Cliente',
+            },
+          }),
+        });
+
+        const mpData = await mpRes.json();
+        if (!mpRes.ok || !mpData.id) {
+          throw new Error(mpData?.message ?? 'Erro ao gerar cobrança Pix no Mercado Pago.');
+        }
+
+        const txData = mpData.point_of_interaction?.transaction_data ?? {};
+        await admin.from('payments').insert({
+          store_id: storeId,
+          order_id: order.id,
+          payment_connection_id: activeConn.id,
+          provider: 'mercado_pago',
+          provider_payment_id: String(mpData.id),
+          status: mpData.status === 'approved' ? 'paid' : 'pending',
+          amount: order.total,
+          currency: order.currency,
+          payment_method: 'pix',
+          idempotency_key: `chk_${order.id}`,
+          pix_qr_code: txData.qr_code ?? null,
+          pix_qr_code_base64: txData.qr_code_base64 ?? null,
+        });
+      } else {
+        const method = activeConn.provider === 'pix_manual' ? 'pix' : 'other';
+        await admin.from('payments').insert({
+          store_id: storeId,
+          order_id: order.id,
+          payment_connection_id: activeConn.id,
+          provider: activeConn.provider,
+          provider_payment_id: `manual_${order.id.replace(/-/g, '').slice(0, 16)}`,
+          status: 'pending',
+          amount: order.total,
+          currency: order.currency,
+          payment_method: method,
+          idempotency_key: `chk_${order.id}`,
+        });
+      }
     }
 
     return new Response(

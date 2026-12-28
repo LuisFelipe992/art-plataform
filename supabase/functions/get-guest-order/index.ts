@@ -69,7 +69,7 @@ Deno.serve(async (req) => {
 
     const { data: payments } = await admin
       .from('payments')
-      .select('id, payment_connection_id, provider, provider_payment_id, status, amount, currency')
+      .select('id, payment_connection_id, provider, provider_payment_id, status, amount, currency, pix_qr_code, pix_qr_code_base64')
       .eq('order_id', order.id);
 
     const connIds = (payments ?? []).map((p) => p.payment_connection_id).filter(Boolean);

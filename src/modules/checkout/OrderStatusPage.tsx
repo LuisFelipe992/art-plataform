@@ -30,6 +30,8 @@ interface GuestOrderResponse {
     status: string;
     amount: number;
     currency: string;
+    pix_qr_code?: string | null;
+    pix_qr_code_base64?: string | null;
   }>;
   connections: Array<{
     id: string;
@@ -108,6 +110,16 @@ export function OrderStatusPage() {
   }
 
   const activeConn = data?.connections?.[0] ?? null;
+  const activePayment = data?.payments?.[0] ?? null;
+
+  // Atualiza automaticamente a cada 5s enquanto aguarda confirmação do Pix
+  useEffect(() => {
+    if (data?.order.status !== 'pending_payment') return;
+    const timer = setInterval(() => {
+      void loadOrder();
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [data?.order.status]);
 
   return (
     <section className="card" aria-labelledby="order-status-title">
@@ -153,7 +165,33 @@ export function OrderStatusPage() {
                   Esta loja ainda não cadastrou uma forma de pagamento (Pix, Conta Bancária ou PayPal).
                 </p>
               ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                  {activeConn.provider === 'mercado_pago' && activePayment?.pix_qr_code && (
+                    <>
+                      <p style={{ margin: 0 }}>
+                        <strong>Pix Automático (Mercado Pago):</strong> escaneie o QR Code ou copie o código abaixo. A liberação do download é automática em segundos após o pagamento!
+                      </p>
+                      {activePayment.pix_qr_code_base64 && (
+                        <img
+                          src={`data:image/png;base64,${activePayment.pix_qr_code_base64}`}
+                          alt="QR Code Pix"
+                          width={220}
+                          height={220}
+                          style={{ borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-border)', background: '#fff', padding: '0.5rem' }}
+                        />
+                      )}
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+                        <code style={{ wordBreak: 'break-all', fontSize: '0.8rem' }}>{activePayment.pix_qr_code}</code>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => handleCopy(activePayment.pix_qr_code ?? '', 'Código Pix Copia e Cola copiado!')}
+                        >
+                          Copiar Pix Copia e Cola
+                        </button>
+                      </div>
+                    </>
+                  )}
                   {activeConn.provider === 'pix_manual' && (
                     <>
                       <p style={{ margin: 0 }}><strong>Pix — Titular:</strong> {activeConn.details?.holder_name || 'Loja'}</p>
