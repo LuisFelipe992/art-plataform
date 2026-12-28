@@ -21,11 +21,12 @@ Deno.serve(async (req) => {
     const admin = createClient(supabaseUrl, serviceKey);
 
     const body = await req.json();
-    const { storeId, items, customerEmail, customerName } = body as {
+    const { storeId, items, customerEmail, customerName, paymentConnectionId } = body as {
       storeId: string;
       items: Array<{ productId: string; quantity: number }>;
       customerEmail: string;
       customerName: string;
+      paymentConnectionId?: string;
     };
 
     if (!storeId || !Array.isArray(items) || items.length === 0 || !customerEmail || !customerName) {
@@ -145,31 +146,33 @@ Deno.serve(async (req) => {
     );
     if (itemsErr) throw new Error(itemsErr.message);
 
-    // Se houver conexão de pagamento ativa (ex.: sandbox), cria a intenção de pagamento Pix
-    let pixQrCodeText: string | null = null;
-    const { data: activeConn } = await admin
+    // Se houver conexão de pagamento ativa, cria o registro de pagamento pendente
+    let connQuery = admin
       .from('payment_connections')
-      .select('id, provider')
+      .select('id, provider, details')
       .eq('store_id', storeId)
-      .eq('status', 'active')
-      .limit(1)
-      .maybeSingle();
+      .eq('status', 'active');
+
+    if (paymentConnectionId) {
+      connQuery = connQuery.eq('id', paymentConnectionId);
+    }
+
+    const { data: activeConn } = await connQuery.limit(1).maybeSingle();
 
     if (activeConn) {
-      const providerPaymentId = `sbx_${order.id.replace(/-/g, '').slice(0, 16)}`;
+      const method = activeConn.provider === 'pix_manual' ? 'pix' : 'other';
       await admin.from('payments').insert({
         store_id: storeId,
         order_id: order.id,
         payment_connection_id: activeConn.id,
         provider: activeConn.provider,
-        provider_payment_id: providerPaymentId,
+        provider_payment_id: `manual_${order.id.replace(/-/g, '').slice(0, 16)}`,
         status: 'pending',
         amount: order.total,
         currency: order.currency,
-        payment_method: 'pix',
+        payment_method: method,
         idempotency_key: `chk_${order.id}`,
       });
-      pixQrCodeText = `00020126580014BR.GOV.BCB.PIX0136${providerPaymentId}5204000053039865406${Number(order.total).toFixed(2)}5802BR`;
     }
 
     return new Response(
@@ -178,7 +181,6 @@ Deno.serve(async (req) => {
         orderNumber: order.order_number,
         total: order.total,
         guestAccessToken: rawGuestToken,
-        pixQrCodeText,
       }),
       { status: 201, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );

@@ -72,6 +72,15 @@ Deno.serve(async (req) => {
       .select('id, payment_connection_id, provider, provider_payment_id, status, amount, currency')
       .eq('order_id', order.id);
 
+    const connIds = (payments ?? []).map((p) => p.payment_connection_id).filter(Boolean);
+    const { data: connections } =
+      connIds.length > 0
+        ? await admin
+            .from('payment_connections')
+            .select('id, provider, external_account_reference, details')
+            .in('id', connIds)
+        : { data: [] };
+
     return new Response(
       JSON.stringify({
         order: {
@@ -86,6 +95,7 @@ Deno.serve(async (req) => {
         items: items ?? [],
         grants: grants ?? [],
         payments: payments ?? [],
+        connections: connections ?? [],
       }),
       { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );

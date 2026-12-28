@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import type { PublicStoreBundle } from '@/modules/storefront/storefrontService';
 
@@ -26,10 +26,15 @@ interface GuestOrderResponse {
     id: string;
     payment_connection_id: string;
     provider: string;
-    provider_payment_id: string;
     status: string;
     amount: number;
     currency: string;
+  }>;
+  connections: Array<{
+    id: string;
+    provider: string;
+    external_account_reference: string | null;
+    details: Record<string, string>;
   }>;
 }
 
@@ -37,14 +42,11 @@ export function OrderStatusPage() {
   const { store } = useOutletContext<PublicStoreBundle>();
   const { orderId } = useParams<{ orderId: string }>();
   const [searchParams] = useSearchParams();
-  const location = useLocation();
   const guestToken = searchParams.get('token') ?? '';
-  const initialPix = (location.state as { pixQrCodeText?: string } | null)?.pixQrCodeText ?? null;
 
   const [data, setData] = useState<GuestOrderResponse | null>(null);
   const [loading, setLoading] = useState(Boolean(guestToken));
   const [error, setError] = useState<string | null>(null);
-  const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function loadOrder() {
@@ -66,34 +68,6 @@ export function OrderStatusPage() {
     void loadOrder();
   }, [orderId, guestToken]);
 
-  async function handleSimulateSandboxPayment() {
-    if (!data?.payments[0]) return;
-    setBusy(true);
-    setError(null);
-    setActionMsg(null);
-    const pay = data.payments[0];
-    const { error: whErr } = await supabase.functions.invoke('payment-webhook', {
-      body: {
-        storeId: data.order.store_id,
-        connectionId: pay.payment_connection_id,
-        provider: pay.provider,
-        providerEventId: `sbx_evt_${Date.now()}`,
-        providerPaymentId: pay.provider_payment_id,
-        eventType: 'payment.paid',
-        targetStatus: 'paid',
-        amount: Number(pay.amount),
-        currency: pay.currency,
-      },
-    });
-    setBusy(false);
-    if (whErr) {
-      setError(whErr.message);
-      return;
-    }
-    setActionMsg('Pagamento Pix Sandbox confirmado via webhook! Downloads liberados abaixo.');
-    await loadOrder();
-  }
-
   async function handleDownload(grantId: string) {
     setBusy(true);
     setError(null);
@@ -108,7 +82,7 @@ export function OrderStatusPage() {
           const body = await (dlErr as { context: { json: () => Promise<{ error?: string }> } }).context.json();
           if (body?.error) msg = body.error;
         } catch {
-          // fallback para mensagem padrão
+          // fallback
         }
       }
       setError(msg);
@@ -118,9 +92,7 @@ export function OrderStatusPage() {
     await loadOrder();
   }
 
-  const sandboxPendingPayment = data?.payments.find(
-    (p) => p.provider === 'sandbox' && p.status === 'pending'
-  );
+  const activeConn = data?.connections?.[0] ?? null;
 
   return (
     <section className="card" aria-labelledby="order-status-title">
@@ -141,12 +113,6 @@ export function OrderStatusPage() {
         </div>
       )}
 
-      {actionMsg && (
-        <div className="alert alert-success" role="status" style={{ marginTop: '1rem' }}>
-          {actionMsg}
-        </div>
-      )}
-
       {loading ? (
         <p className="muted" style={{ marginTop: '1rem' }}>Consultando status do pedido...</p>
       ) : data ? (
@@ -159,28 +125,46 @@ export function OrderStatusPage() {
           </div>
 
           {data.order.status === 'pending_payment' && (
-            <div className="card" style={{ background: 'var(--color-surface-alt)', padding: '1rem' }}>
-              <h2 style={{ fontSize: '1.05rem' }}>Pagamento via Pix</h2>
-              {initialPix && (
-                <p style={{ wordBreak: 'break-all', fontSize: '0.85rem' }}>
-                  <strong>Pix Copia e Cola:</strong> <code>{initialPix}</code>
-                </p>
-              )}
-              {data.payments.length === 0 ? (
+            <div className="card" style={{ background: 'var(--color-surface-alt)', padding: '1.25rem' }}>
+              <h2 style={{ fontSize: '1.1rem' }}>Dados para Pagamento</h2>
+              {!activeConn ? (
                 <p className="muted">
-                  Esta loja ainda não ativou uma conexão de pagamento (Sandbox ou Gateway) na aba "Pagamentos & Pix" do painel.
+                  Esta loja ainda não cadastrou uma forma de pagamento (Pix, Conta Bancária ou PayPal).
                 </p>
-              ) : sandboxPendingPayment ? (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={busy}
-                  onClick={() => void handleSimulateSandboxPayment()}
-                >
-                  {busy ? 'Confirmando...' : 'Simular confirmação Pix (Sandbox)'}
-                </button>
               ) : (
-                <p className="muted">Aguardando confirmação automática do gateway via webhook.</p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                  {activeConn.provider === 'pix_manual' && (
+                    <>
+                      <p style={{ margin: 0 }}><strong>Pix — Titular:</strong> {activeConn.details?.holder_name || 'Loja'}</p>
+                      <p style={{ margin: 0 }}><strong>Chave Pix:</strong> <code>{activeConn.details?.pix_key}</code></p>
+                    </>
+                  )}
+                  {activeConn.provider === 'bank_transfer' && (
+                    <>
+                      <p style={{ margin: 0 }}><strong>Transferência Bancária — Titular:</strong> {activeConn.details?.holder_name}</p>
+                      <p style={{ margin: 0 }}>
+                        <strong>Banco:</strong> {activeConn.details?.bank_name} • <strong>Agência:</strong> {activeConn.details?.agency} • <strong>Conta:</strong> {activeConn.details?.account}
+                      </p>
+                    </>
+                  )}
+                  {activeConn.provider === 'paypal' && (
+                    <>
+                      <p style={{ margin: 0 }}><strong>PayPal — Titular:</strong> {activeConn.details?.holder_name}</p>
+                      <p style={{ margin: 0 }}><strong>E-mail / Link PayPal:</strong> <code>{activeConn.details?.paypal_email}</code></p>
+                    </>
+                  )}
+                  <p className="muted" style={{ marginTop: '0.5rem', marginBottom: 0 }}>
+                    Após realizar o pagamento, aguarde a confirmação do lojista no painel — os downloads serão liberados automaticamente nesta página.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ alignSelf: 'flex-start', marginTop: '0.5rem' }}
+                    onClick={() => void loadOrder()}
+                  >
+                    Atualizar status do pedido
+                  </button>
+                </div>
               )}
             </div>
           )}
@@ -210,7 +194,7 @@ export function OrderStatusPage() {
                       </button>
                     ) : (
                       <span className="muted">
-                        {grant?.revoked_at ? 'Acesso revogado' : 'Aguardando pagamento'}
+                        {grant?.revoked_at ? 'Acesso revogado' : 'Aguardando confirmação do pagamento'}
                       </span>
                     )}
                   </li>

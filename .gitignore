@@ -19,3 +19,4 @@ supabase/.temp/
 *.tsbuildinfo
 .DS_Store
 Thumbs.db
+.aiox-core/acessos.txt

@@ -116,6 +116,25 @@ export async function updateProductStatus(
   if (error) throw new Error(error.message);
 }
 
+export async function deleteAdminProduct(storeId: string, productId: string): Promise<'deleted' | 'archived'> {
+  // Remove mídias e arquivos associados primeiro (se não houver pedidos vinculados)
+  await supabase.from('product_media').delete().eq('product_id', productId).eq('store_id', storeId);
+  await supabase.from('product_files').delete().eq('product_id', productId).eq('store_id', storeId);
+
+  const { error } = await supabase
+    .from('products')
+    .delete()
+    .eq('id', productId)
+    .eq('store_id', storeId);
+
+  if (error) {
+    // Se já houver pedidos históricos vinculados (ON DELETE RESTRICT), arquiva para preservar histórico
+    await updateProductStatus(storeId, productId, 'archived');
+    return 'archived';
+  }
+  return 'deleted';
+}
+
 export async function uploadProductOriginalFile(
   storeId: string,
   productId: string,

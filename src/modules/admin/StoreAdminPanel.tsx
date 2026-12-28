@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   createAdminCategory,
   createAdminProduct,
+  deleteAdminProduct,
   fetchStoreThemeDraft,
   listAdminCategories,
   listAdminProducts,
@@ -18,9 +19,10 @@ import type { StoreRecord } from '@/modules/stores/storeService';
 import { CommissionAdminTab } from '@/modules/commissions/CommissionAdminTab';
 import { AnalyticsAdminTab } from './AnalyticsAdminTab';
 import { PaymentSettingsAdminTab } from './PaymentSettingsAdminTab';
+import { OrdersAdminTab } from './OrdersAdminTab';
 
 export function StoreAdminPanel({ store }: { store: StoreRecord }) {
-  const [tab, setTab] = useState<'products' | 'categories' | 'commissions' | 'payments' | 'analytics' | 'theme'>('products');
+  const [tab, setTab] = useState<'products' | 'categories' | 'orders' | 'commissions' | 'payments' | 'analytics' | 'theme'>('products');
   const [categories, setCategories] = useState<AdminCategory[]>([]);
   const [products, setProducts] = useState<AdminProduct[]>([]);
   const [theme, setTheme] = useState<StoreThemeConfig>(() => storeThemeConfigSchema.parse({}));
@@ -101,9 +103,25 @@ export function StoreAdminPanel({ store }: { store: StoreRecord }) {
     setFeedback(null);
     try {
       const res = await uploadProductOriginalFile(store.id, productId, file);
-      setFeedback(`Arquivo original enviado (v${res.version}, SHA-256: ${res.checksum.slice(0, 12)}...).`);
+      setFeedback(`Arquivo original enviado (v${res.version}, SHA-256: ${res.checksum.slice(0, 12)}...) e prévia gerada na vitrine!`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha no upload seguro.');
+    }
+  }
+
+  async function handleDeleteProduct(product: AdminProduct) {
+    setError(null);
+    setFeedback(null);
+    try {
+      const result = await deleteAdminProduct(store.id, product.id);
+      setFeedback(
+        result === 'deleted'
+          ? `Arte "${product.title}" removida.`
+          : `Arte "${product.title}" possui pedidos vinculados e foi arquivada (oculta da vitrine).`
+      );
+      await loadStoreData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao remover produto.');
     }
   }
 
@@ -156,6 +174,9 @@ export function StoreAdminPanel({ store }: { store: StoreRecord }) {
         </button>
         <button type="button" role="tab" aria-selected={tab === 'categories'} className={`btn ${tab === 'categories' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setTab('categories')}>
           Categorias ({categories.length})
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'orders'} className={`btn ${tab === 'orders' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setTab('orders')}>
+          Pedidos
         </button>
         <button type="button" role="tab" aria-selected={tab === 'commissions'} className={`btn ${tab === 'commissions' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setTab('commissions')}>
           Encomendas
@@ -246,6 +267,9 @@ export function StoreAdminPanel({ store }: { store: StoreRecord }) {
                           Arquivar
                         </button>
                       )}
+                      <button type="button" className="btn btn-secondary" onClick={() => void handleDeleteProduct(p)}>
+                        Remover
+                      </button>
                     </div>
                   </li>
                 ))}
@@ -283,6 +307,8 @@ export function StoreAdminPanel({ store }: { store: StoreRecord }) {
           </div>
         </div>
       )}
+
+      {tab === 'orders' && <OrdersAdminTab storeId={store.id} />}
 
       {tab === 'commissions' && <CommissionAdminTab storeId={store.id} />}
 

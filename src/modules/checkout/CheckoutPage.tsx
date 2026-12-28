@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useOutletContext } from 'react-router-dom';
 import {
   clearDigitalCart,
@@ -7,20 +7,47 @@ import {
   type DigitalCartItem,
 } from '@/modules/cart/cartStore';
 import type { PublicStoreBundle } from '@/modules/storefront/storefrontService';
-import { SandboxPaymentProvider } from '@/modules/payments/paymentProvider';
 import { supabase } from '@/lib/supabase';
+
+interface PublicPaymentMethod {
+  id: string;
+  provider: string;
+  external_account_reference: string | null;
+  details: Record<string, string>;
+}
+
+const LABELS: Record<string, string> = {
+  pix_manual: 'Pix',
+  bank_transfer: 'Transferência Bancária',
+  paypal: 'PayPal',
+};
 
 export function CheckoutPage() {
   const { store } = useOutletContext<PublicStoreBundle>();
   const navigate = useNavigate();
   const [items, setItems] = useState<DigitalCartItem[]>(() => loadDigitalCart(store.id));
+  const [methods, setMethods] = useState<PublicPaymentMethod[]>([]);
+  const [selectedMethodId, setSelectedMethodId] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pixCode, setPixCode] = useState<string | null>(null);
 
   const subtotal = items.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0);
+
+  useEffect(() => {
+    supabase
+      .from('payment_connections')
+      .select('id, provider, external_account_reference, details')
+      .eq('store_id', store.id)
+      .eq('status', 'active')
+      .in('provider', ['pix_manual', 'bank_transfer', 'paypal'])
+      .then(({ data }) => {
+        const list = (data ?? []) as PublicPaymentMethod[];
+        setMethods(list);
+        if (list.length > 0) setSelectedMethodId(list[0].id);
+      });
+  }, [store.id]);
 
   function handleRemove(productId: string) {
     setItems(removeFromDigitalCart(store.id, productId));
@@ -38,6 +65,7 @@ export function CheckoutPage() {
           items: items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
           customerName: name,
           customerEmail: email,
+          paymentConnectionId: selectedMethodId || undefined,
         },
       });
 
@@ -54,22 +82,10 @@ export function CheckoutPage() {
         throw new Error(msg);
       }
 
-      const sandbox = new SandboxPaymentProvider();
-      const pix = await sandbox.createPixPayment({
-        orderId: data.orderId,
-        amount: Number(data.total),
-        currency: store.default_currency,
-        idempotencyKey: data.orderId,
-        payerEmail: email,
-      });
-
-      setPixCode(data.pixQrCodeText ?? pix.pixQrCodeText);
       clearDigitalCart(store.id);
       setItems([]);
 
-      navigate(`/loja/${store.slug}/pedido/${data.orderId}?token=${encodeURIComponent(data.guestAccessToken)}`, {
-        state: { pixQrCodeText: data.pixQrCodeText ?? pix.pixQrCodeText },
-      });
+      navigate(`/loja/${store.slug}/pedido/${data.orderId}?token=${encodeURIComponent(data.guestAccessToken)}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao finalizar checkout.');
     } finally {
@@ -87,12 +103,6 @@ export function CheckoutPage() {
       {error && (
         <div className="alert alert-error" role="alert" style={{ marginTop: '1rem' }}>
           {error}
-        </div>
-      )}
-
-      {pixCode && (
-        <div className="alert alert-success" role="status" style={{ marginTop: '1rem' }}>
-          <strong>Pix Sandbox gerado:</strong> <code>{pixCode}</code>
         </div>
       )}
 
@@ -137,8 +147,28 @@ export function CheckoutPage() {
               <label htmlFor="guest-email">E-mail para recebimento do link seguro</label>
               <input id="guest-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
             </div>
+
+            {methods.length > 0 && (
+              <div className="field">
+                <label htmlFor="guest-payment">Forma de pagamento</label>
+                <select
+                  id="guest-payment"
+                  value={selectedMethodId}
+                  onChange={(e) => setSelectedMethodId(e.target.value)}
+                  style={{ minHeight: '44px', padding: '0.5rem' }}
+                >
+                  {methods.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {LABELS[m.provider] ?? m.provider}
+                      {m.details?.holder_name ? ` (${m.details.holder_name})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <button type="submit" className="btn btn-primary" disabled={submitting}>
-              {submitting ? 'Processando...' : 'Gerar pedido e Pix'}
+              {submitting ? 'Gerando pedido...' : 'Finalizar pedido'}
             </button>
           </form>
         </div>
