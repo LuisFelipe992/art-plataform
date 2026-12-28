@@ -59,14 +59,14 @@ export function OrderStatusPage() {
     setTimeout(() => setCopiedMsg(null), 2500);
   }
 
-  async function loadOrder() {
+  async function loadOrder(showSpinner = false) {
     if (!orderId || !guestToken) return;
-    setLoading(true);
+    if (showSpinner) setLoading(true);
     setError(null);
     const { data: res, error: fnErr } = await supabase.functions.invoke('get-guest-order', {
       body: { orderId, guestAccessToken: guestToken },
     });
-    setLoading(false);
+    if (showSpinner) setLoading(false);
     if (fnErr || !res?.order) {
       setError(fnErr?.message ?? res?.error ?? 'Não foi possível carregar o pedido.');
       return;
@@ -82,7 +82,7 @@ export function OrderStatusPage() {
   }
 
   useEffect(() => {
-    void loadOrder();
+    void loadOrder(true);
   }, [orderId, guestToken]);
 
   async function handleDownload(grantId: string) {
@@ -112,11 +112,11 @@ export function OrderStatusPage() {
   const activeConn = data?.connections?.[0] ?? null;
   const activePayment = data?.payments?.[0] ?? null;
 
-  // Atualiza automaticamente a cada 5s enquanto aguarda confirmação do Pix
+  // Atualiza silenciosamente em segundo plano a cada 5s enquanto aguarda confirmação do Pix
   useEffect(() => {
     if (data?.order.status !== 'pending_payment') return;
     const timer = setInterval(() => {
-      void loadOrder();
+      void loadOrder(false);
     }, 5000);
     return () => clearInterval(timer);
   }, [data?.order.status]);
