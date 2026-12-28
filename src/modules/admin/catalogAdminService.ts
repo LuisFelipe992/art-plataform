@@ -95,7 +95,12 @@ export async function createAdminProduct(input: z.infer<typeof createProductSche
     })
     .select()
     .single();
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (error.message.includes('products_store_id_slug_key')) {
+      throw new Error('Já existe uma arte com este slug nesta loja. Escolha outro slug (ex.: minha-arte-2).');
+    }
+    throw new Error(error.message);
+  }
   return data as AdminProduct;
 }
 
@@ -128,8 +133,20 @@ export async function deleteAdminProduct(storeId: string, productId: string): Pr
     .eq('store_id', storeId);
 
   if (error) {
-    // Se já houver pedidos históricos vinculados (ON DELETE RESTRICT), arquiva para preservar histórico
-    await updateProductStatus(storeId, productId, 'archived');
+    // Se já houver pedidos históricos vinculados (ON DELETE RESTRICT), arquiva e libera o slug antigo
+    const { data: current } = await supabase
+      .from('products')
+      .select('slug')
+      .eq('id', productId)
+      .eq('store_id', storeId)
+      .maybeSingle();
+
+    const archivedSlug = `${current?.slug ?? 'item'}-arq-${Date.now().toString(36)}`;
+    await supabase
+      .from('products')
+      .update({ status: 'archived', slug: archivedSlug })
+      .eq('id', productId)
+      .eq('store_id', storeId);
     return 'archived';
   }
   return 'deleted';
