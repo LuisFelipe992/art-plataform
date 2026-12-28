@@ -178,7 +178,7 @@ export async function uploadProductOriginalFile(
   if (realMime === 'image/png' || realMime === 'image/jpeg' || realMime === 'image/webp') {
     const previewBase64 = await createWatermarkedPreviewBase64(file);
     if (previewBase64) {
-      await supabase.functions.invoke('process-product-preview', {
+      const { error: prevErr } = await supabase.functions.invoke('process-product-preview', {
         body: {
           storeId,
           productId,
@@ -186,6 +186,9 @@ export async function uploadProductOriginalFile(
           mimeType: 'image/png',
         },
       });
+      if (prevErr) {
+        throw new Error(`Original salvo, mas falha ao gerar prévia: ${prevErr.message}`);
+      }
     }
   }
 

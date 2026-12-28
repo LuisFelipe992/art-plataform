@@ -47,10 +47,15 @@ Deno.serve(async (req) => {
       .in('id', productIds);
 
     if (prodErr || !products || products.length !== new Set(productIds).size) {
-      return new Response(JSON.stringify({ error: 'Um ou mais produtos estão indisponíveis.' }), {
-        status: 400,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return new Response(
+        JSON.stringify({
+          error: prodErr ? `Erro ao consultar produtos: ${prodErr.message}` : 'Um ou mais produtos estão indisponíveis.',
+        }),
+        {
+          status: 400,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        }
+      );
     }
 
     const productMap = new Map(products.map((p) => [p.id, p]));
