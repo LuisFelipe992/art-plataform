@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { LogOut, PlusCircle, Store } from 'lucide-react';
+import { ArrowLeft, LogOut, PlusCircle, Store } from 'lucide-react';
 import { useAuth } from '@/modules/auth/AuthContext';
 import {
   createStoreWithOwner,
@@ -16,6 +16,7 @@ export function DashboardPage() {
   const [activeStoreId, setActiveStoreId] = useState<string | null>(() =>
     localStorage.getItem(ACTIVE_STORE_KEY)
   );
+  const [view, setView] = useState<'manage_store' | 'stores_hub'>('manage_store');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -40,6 +41,7 @@ export function DashboardPage() {
       } else {
         setActiveStoreId(null);
         localStorage.removeItem(ACTIVE_STORE_KEY);
+        setView('stores_hub');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao carregar lojas.');
@@ -55,6 +57,7 @@ export function DashboardPage() {
   function handleSelectStore(id: string) {
     setActiveStoreId(id);
     localStorage.setItem(ACTIVE_STORE_KEY, id);
+    setView('manage_store');
   }
 
   async function handleCreateStore(event: FormEvent) {
@@ -67,10 +70,11 @@ export function DashboardPage() {
       setName('');
       setSlug('');
       setDescription('');
-      setCreateMsg(`Loja "${created.name}" criada e selecionada como ativa.`);
+      setCreateMsg(`Loja "${created.name}" criada e ativada!`);
       setActiveStoreId(created.id);
       localStorage.setItem(ACTIVE_STORE_KEY, created.id);
       await refreshStores();
+      setView('manage_store');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Não foi possível criar a loja.');
     } finally {
@@ -86,19 +90,30 @@ export function DashboardPage() {
         <div className="topbar-inner">
           <div>
             <p className="brand-eyebrow" style={{ marginBottom: 0 }}>
-              Ateliê Digital • Fundação Multi-Tenant
+              Ateliê Digital • Painel do Lojista
             </p>
             <strong>Olá, {profile?.display_name ?? user?.email}</strong>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-            {activeStore ? (
-              <span className="badge" aria-label="Loja ativa">
-                <Store size={14} />
-                Ativa: {activeStore.name} ({activeStore.slug})
-              </span>
-            ) : (
-              <span className="muted">Nenhuma loja selecionada</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+            {activeStore && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setView(view === 'stores_hub' ? 'manage_store' : 'stores_hub')}
+              >
+                {view === 'stores_hub' ? (
+                  <>
+                    <ArrowLeft size={16} />
+                    Voltar para {activeStore.name}
+                  </>
+                ) : (
+                  <>
+                    <Store size={16} />
+                    Trocar / Criar Loja ({stores.length})
+                  </>
+                )}
+              </button>
             )}
             <button className="btn btn-secondary" type="button" onClick={() => void signOut()}>
               <LogOut size={16} />
@@ -108,123 +123,114 @@ export function DashboardPage() {
         </div>
       </header>
 
-      <main className="dashboard-main">
-        <section className="card" aria-labelledby="stores-heading">
-          <h2 id="stores-heading">Suas lojas</h2>
-          <p className="muted">
-            Cada loja é um tenant isolado por RLS. Apenas proprietários têm acesso administrativo no MVP.
-          </p>
+      <main style={{ maxWidth: '1120px', width: '100%', margin: '1.75rem auto', padding: '0 1rem' }}>
+        {loading ? (
+          <p className="muted">Carregando seu painel...</p>
+        ) : view === 'stores_hub' || !activeStore ? (
+          <div className="dashboard-main" style={{ margin: 0, padding: 0 }}>
+            <section className="card" aria-labelledby="stores-heading">
+              <h2 id="stores-heading">Suas lojas</h2>
+              <p className="muted">
+                Cada loja é um tenant isolado. Selecione uma loja para gerenciar produtos, pedidos e pagamentos.
+              </p>
 
-          {error && (
-            <div className="alert alert-error" role="alert" style={{ marginTop: '1rem' }}>
-              {error}
-            </div>
-          )}
+              {error && <div className="alert alert-error" role="alert" style={{ marginTop: '1rem' }}>{error}</div>}
 
-          {loading ? (
-            <p className="muted" style={{ marginTop: '1rem' }}>
-              Carregando lojas...
-            </p>
-          ) : stores.length === 0 ? (
-            <p className="muted" style={{ marginTop: '1rem' }}>
-              Você ainda não possui nenhuma loja. Crie sua primeira loja ao lado.
-            </p>
-          ) : (
-            <ul className="store-list">
-              {stores.map((store) => {
-                const isActive = store.id === activeStoreId;
-                return (
-                  <li key={store.id} className={`store-item ${isActive ? 'active' : ''}`}>
-                    <div>
-                      <strong>{store.name}</strong>
-                      <div className="muted">
-                        /{store.slug} • {store.status} • {store.default_currency}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className={`btn ${isActive ? 'btn-primary' : 'btn-secondary'}`}
-                      onClick={() => handleSelectStore(store.id)}
-                      aria-pressed={isActive}
-                    >
-                      {isActive ? 'Loja ativa' : 'Selecionar'}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-
-        <section className="card" aria-labelledby="create-store-heading">
-          <h2 id="create-store-heading">Criar nova loja</h2>
-          <p className="muted">Cria o tenant e associa você automaticamente como proprietário.</p>
-
-          {createMsg && (
-            <div className="alert alert-success" role="status" style={{ marginTop: '1rem' }}>
-              {createMsg}
-            </div>
-          )}
-
-          <form className="form-stack" onSubmit={handleCreateStore}>
-            <div className="field">
-              <label htmlFor="store-name">Nome da loja</label>
-              <input
-                id="store-name"
-                type="text"
-                required
-                minLength={2}
-                value={name}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setName(val);
-                  if (!slug) {
-                    setSlug(
-                      val
-                        .toLowerCase()
-                        .normalize('NFD')
-                        .replace(/[\u0300-\u036f]/g, '')
-                        .replace(/[^a-z0-9]+/g, '-')
-                        .replace(/^-|-$/g, '')
+              {stores.length === 0 ? (
+                <p className="muted" style={{ marginTop: '1rem' }}>
+                  Você ainda não possui nenhuma loja. Crie sua primeira loja ao lado.
+                </p>
+              ) : (
+                <ul className="store-list">
+                  {stores.map((store) => {
+                    const isActive = store.id === activeStoreId;
+                    return (
+                      <li key={store.id} className={`store-item ${isActive ? 'active' : ''}`}>
+                        <div>
+                          <strong>{store.name}</strong>
+                          <div className="muted">
+                            /{store.slug} • {store.status} • {store.default_currency}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className={`btn ${isActive ? 'btn-primary' : 'btn-secondary'}`}
+                          onClick={() => handleSelectStore(store.id)}
+                        >
+                          {isActive ? 'Gerenciar (ativa)' : 'Selecionar'}
+                        </button>
+                      </li>
                     );
-                  }
-                }}
-                placeholder="Ex.: Estúdio Aurora"
-              />
-            </div>
+                  })}
+                </ul>
+              )}
+            </section>
 
-            <div className="field">
-              <label htmlFor="store-slug">Slug único</label>
-              <input
-                id="store-slug"
-                type="text"
-                required
-                pattern="^[a-z0-9]+(?:-[a-z0-9]+)*$"
-                value={slug}
-                onChange={(e) => setSlug(e.target.value.toLowerCase())}
-                placeholder="estudio-aurora"
-              />
-            </div>
+            <section className="card" aria-labelledby="create-store-heading">
+              <h2 id="create-store-heading">Criar nova loja</h2>
+              <p className="muted">Cria uma nova vitrine e associa você como proprietário.</p>
 
-            <div className="field">
-              <label htmlFor="store-desc">Descrição (opcional)</label>
-              <textarea
-                id="store-desc"
-                rows={3}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Ilustrações autorais e encomendas digitais"
-              />
-            </div>
+              {createMsg && <div className="alert alert-success" role="status" style={{ marginTop: '1rem' }}>{createMsg}</div>}
 
-            <button className="btn btn-primary" type="submit" disabled={creating}>
-              <PlusCircle size={16} />
-              {creating ? 'Criando...' : 'Criar loja'}
-            </button>
-          </form>
-        </section>
+              <form className="form-stack" onSubmit={handleCreateStore}>
+                <div className="field">
+                  <label htmlFor="store-name">Nome da loja</label>
+                  <input
+                    id="store-name"
+                    type="text"
+                    required
+                    minLength={2}
+                    value={name}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setName(val);
+                      setSlug(
+                        val
+                          .toLowerCase()
+                          .normalize('NFD')
+                          .replace(/[\u0300-\u036f]/g, '')
+                          .replace(/[^a-z0-9]+/g, '-')
+                          .replace(/^-|-$/g, '')
+                      );
+                    }}
+                    placeholder="Ex.: Estúdio Aurora"
+                  />
+                </div>
 
-        {activeStore && <StoreAdminPanel store={activeStore} />}
+                <div className="field">
+                  <label htmlFor="store-slug">Slug único</label>
+                  <input
+                    id="store-slug"
+                    type="text"
+                    required
+                    pattern="^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                    value={slug}
+                    onChange={(e) => setSlug(e.target.value.toLowerCase())}
+                    placeholder="estudio-aurora"
+                  />
+                </div>
+
+                <div className="field">
+                  <label htmlFor="store-desc">Descrição (opcional)</label>
+                  <textarea
+                    id="store-desc"
+                    rows={3}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Ilustrações autorais e encomendas digitais"
+                  />
+                </div>
+
+                <button className="btn btn-primary" type="submit" disabled={creating}>
+                  <PlusCircle size={16} />
+                  {creating ? 'Criando...' : 'Criar loja'}
+                </button>
+              </form>
+            </section>
+          </div>
+        ) : (
+          <StoreAdminPanel store={activeStore} onStoreUpdated={refreshStores} />
+        )}
       </main>
     </div>
   );

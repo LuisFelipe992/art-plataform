@@ -93,16 +93,31 @@ Deno.serve(async (req) => {
       });
     }
 
-    const { data: fileRow } = await admin
-      .from('product_files')
-      .select('storage_path, file_name')
-      .eq('product_id', item.product_id)
-      .eq('status', 'ready')
-      .order('version', { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    const snapFiles = (item.metadata_snapshot as { bundle_items_snapshot?: Array<{ id?: string; product_id?: string }> } | null)?.bundle_items_snapshot;
+    let fileRows: Array<{ storage_path: string; file_name: string }> = [];
 
-    if (!fileRow) {
+    if (Array.isArray(snapFiles) && snapFiles.length > 0) {
+      const fileIds = snapFiles.map((s) => s.id).filter(Boolean) as string[];
+      if (fileIds.length > 0) {
+        const { data: bundleFiles } = await admin
+          .from('product_files')
+          .select('storage_path, file_name')
+          .in('id', fileIds);
+        fileRows = bundleFiles ?? [];
+      }
+    } else {
+      const { data: singleFile } = await admin
+        .from('product_files')
+        .select('storage_path, file_name')
+        .eq('product_id', item.product_id)
+        .eq('status', 'ready')
+        .order('version', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (singleFile) fileRows = [singleFile];
+    }
+
+    if (fileRows.length === 0) {
       return new Response(
         JSON.stringify({ error: 'Nenhum arquivo original foi enviado para este produto ainda.' }),
         {
@@ -124,28 +139,39 @@ Deno.serve(async (req) => {
       });
     }
 
-    const { data: signed, error: signErr } = await admin.storage
-      .from('product-originals')
-      .createSignedUrl(fileRow.storage_path, 60, { download: fileRow.file_name });
+    const publicBaseUrl = Deno.env.get('PUBLIC_SUPABASE_URL') ?? 'http://127.0.0.1:54321';
+    const signedFiles: Array<{ fileName: string; signedUrl: string }> = [];
 
-    if (signErr || !signed) {
+    for (const f of fileRows) {
+      const { data: signed, error: signErr } = await admin.storage
+        .from('product-originals')
+        .createSignedUrl(f.storage_path, 60, { download: f.file_name });
+      if (!signErr && signed) {
+        const browserUrl = signed.signedUrl.startsWith('http://kong:8000')
+          ? signed.signedUrl.replace('http://kong:8000', publicBaseUrl)
+          : signed.signedUrl;
+        signedFiles.push({ fileName: f.file_name, signedUrl: browserUrl });
+      }
+    }
+
+    if (signedFiles.length === 0) {
       return new Response(JSON.stringify({ error: 'Erro ao gerar URL de download' }), {
         status: 500,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
-    // Em ambiente local Docker, SUPABASE_URL interno aponta para http://kong:8000;
-    // reescreve apenas o host interno para o endereço acessível pelo navegador local.
-    const publicBaseUrl = Deno.env.get('PUBLIC_SUPABASE_URL') ?? 'http://127.0.0.1:54321';
-    const browserSignedUrl = signed.signedUrl.startsWith('http://kong:8000')
-      ? signed.signedUrl.replace('http://kong:8000', publicBaseUrl)
-      : signed.signedUrl;
-
-    return new Response(JSON.stringify({ signedUrl: browserSignedUrl, expiresInSeconds: 60 }), {
-      status: 200,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    return new Response(
+      JSON.stringify({
+        signedUrl: signedFiles[0].signedUrl,
+        files: signedFiles,
+        expiresInSeconds: 60,
+      }),
+      {
+        status: 200,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      }
+    );
   } catch (err) {
     return new Response(
       JSON.stringify({ error: err instanceof Error ? err.message : 'Erro interno' }),

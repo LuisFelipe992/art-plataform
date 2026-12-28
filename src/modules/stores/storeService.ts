@@ -59,3 +59,18 @@ export async function createStoreWithOwner(input: CreateStoreInput): Promise<Sto
   if (error) throw new Error(error.message);
   return data as StoreRecord;
 }
+
+export async function updateStoreDetails(
+  storeId: string,
+  input: { name: string; description?: string | null }
+): Promise<void> {
+  const { error } = await supabase
+    .from('stores')
+    .update({
+      name: input.name.trim(),
+      description: input.description?.trim() || null,
+    })
+    .eq('id', storeId);
+
+  if (error) throw new Error(error.message);
+}

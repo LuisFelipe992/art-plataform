@@ -41,6 +41,7 @@ export const createProductSchema = z.object({
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug inválido.'),
   description: z.string().trim().max(4000).default(''),
   price: z.number().min(0),
+  compare_at_price: z.number().min(0).nullable().optional(),
 });
 
 export async function listAdminCategories(storeId: string): Promise<AdminCategory[]> {
@@ -91,6 +92,8 @@ export async function createAdminProduct(input: z.infer<typeof createProductSche
       slug: parsed.slug,
       description: parsed.description,
       price: parsed.price,
+      compare_at_price:
+        parsed.compare_at_price && parsed.compare_at_price > parsed.price ? parsed.compare_at_price : null,
       status: 'draft',
     })
     .select()
@@ -102,6 +105,73 @@ export async function createAdminProduct(input: z.infer<typeof createProductSche
     throw new Error(error.message);
   }
   return data as AdminProduct;
+}
+
+export async function updateAdminProduct(
+  storeId: string,
+  productId: string,
+  input: {
+    title: string;
+    description: string;
+    price: number;
+    compare_at_price: number | null;
+    category_id: string | null;
+  }
+): Promise<void> {
+  const { error } = await supabase
+    .from('products')
+    .update({
+      title: input.title.trim(),
+      description: input.description.trim(),
+      price: input.price,
+      compare_at_price:
+        input.compare_at_price && input.compare_at_price > input.price ? input.compare_at_price : null,
+      category_id: input.category_id || null,
+    })
+    .eq('id', productId)
+    .eq('store_id', storeId);
+  if (error) throw new Error(error.message);
+}
+
+export async function createAdminBundle(input: {
+  store_id: string;
+  title: string;
+  slug: string;
+  description: string;
+  price: number;
+  compare_at_price: number | null;
+  includedProductIds: string[];
+}): Promise<AdminProduct> {
+  if (input.includedProductIds.length < 2) {
+    throw new Error('Selecione pelo menos 2 artes digitais para montar um Pack promocional.');
+  }
+
+  const bundle = await createAdminProduct({
+    store_id: input.store_id,
+    type: 'bundle',
+    title: input.title,
+    slug: input.slug,
+    description: input.description,
+    price: input.price,
+    compare_at_price: input.compare_at_price,
+    category_id: null,
+  });
+
+  const { error: itemsErr } = await supabase.from('bundle_items').insert(
+    input.includedProductIds.map((pid) => ({
+      store_id: input.store_id,
+      bundle_product_id: bundle.id,
+      included_product_id: pid,
+      quantity: 1,
+    }))
+  );
+
+  if (itemsErr) {
+    await supabase.from('products').delete().eq('id', bundle.id).eq('store_id', input.store_id);
+    throw new Error(itemsErr.message);
+  }
+
+  return bundle;
 }
 
 export async function updateProductStatus(

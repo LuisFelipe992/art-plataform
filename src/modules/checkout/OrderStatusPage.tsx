@@ -51,6 +51,7 @@ export function OrderStatusPage() {
   const [loading, setLoading] = useState(Boolean(guestToken));
   const [error, setError] = useState<string | null>(null);
   const [copiedMsg, setCopiedMsg] = useState<string | null>(null);
+  const [packLinks, setPackLinks] = useState<Array<{ fileName: string; signedUrl: string }>>([]);
   const [busy, setBusy] = useState(false);
 
   function handleCopy(text: string, label: string) {
@@ -105,7 +106,11 @@ export function OrderStatusPage() {
       setError(msg);
       return;
     }
-    window.open(dl.signedUrl, '_blank', 'noopener,noreferrer');
+    if (Array.isArray(dl.files) && dl.files.length > 1) {
+      setPackLinks(dl.files);
+    } else {
+      window.open(dl.signedUrl, '_blank', 'noopener,noreferrer');
+    }
     await loadOrder();
   }
 
@@ -269,6 +274,20 @@ export function OrderStatusPage() {
                 );
               })}
             </ul>
+            {packLinks.length > 0 && (
+              <div className="alert alert-success" style={{ marginTop: '1rem' }}>
+                <strong>Arquivos do Pack liberados (links válidos por 60s):</strong>
+                <ul style={{ margin: '0.5rem 0 0', paddingLeft: '1.25rem' }}>
+                  {packLinks.map((f, idx) => (
+                    <li key={idx}>
+                      <a href={f.signedUrl} target="_blank" rel="noopener noreferrer">
+                        Baixar {f.fileName}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         </div>
       ) : null}
