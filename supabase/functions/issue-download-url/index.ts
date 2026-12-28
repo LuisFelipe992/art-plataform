@@ -1,0 +1,155 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+};
+
+async function sha256Hex(value: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+
+  try {
+    const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
+    const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+    const admin = createClient(supabaseUrl, serviceKey);
+
+    const { grantId, guestAccessToken } = (await req.json()) as {
+      grantId: string;
+      guestAccessToken?: string;
+    };
+
+    if (!grantId) {
+      return new Response(JSON.stringify({ error: 'grantId obrigatório' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    // Valida posse por guest token ou JWT autenticado antes de consumir grant
+    const { data: grantInfo } = await admin
+      .from('download_grants')
+      .select('id, store_id, order_item_id, customer_id')
+      .eq('id', grantId)
+      .maybeSingle();
+
+    if (!grantInfo) {
+      return new Response(JSON.stringify({ error: 'Grant não encontrado' }), {
+        status: 404,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    let authorized = false;
+    if (guestAccessToken && grantInfo.order_item_id) {
+      const tokenHash = await sha256Hex(guestAccessToken);
+      const { data: orderItem } = await admin
+        .from('order_items')
+        .select('order_id')
+        .eq('id', grantInfo.order_item_id)
+        .maybeSingle();
+
+      if (orderItem?.order_id) {
+        const { data: orderObj } = await admin
+          .from('orders')
+          .select('guest_access_token_hash, guest_access_expires_at')
+          .eq('id', orderItem.order_id)
+          .maybeSingle();
+
+        if (
+          orderObj?.guest_access_token_hash === tokenHash &&
+          orderObj?.guest_access_expires_at &&
+          new Date(orderObj.guest_access_expires_at) > new Date()
+        ) {
+          authorized = true;
+        }
+      }
+    }
+
+    if (!authorized) {
+      return new Response(JSON.stringify({ error: 'Não autorizado para este download' }), {
+        status: 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    // Busca arquivo original privado do item ANTES de consumir o contador
+    const { data: item } = await admin
+      .from('order_items')
+      .select('product_id, metadata_snapshot')
+      .eq('id', grantInfo.order_item_id)
+      .maybeSingle();
+
+    if (!item?.product_id) {
+      return new Response(JSON.stringify({ error: 'Item do pedido não encontrado' }), {
+        status: 404,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const { data: fileRow } = await admin
+      .from('product_files')
+      .select('storage_path, file_name')
+      .eq('product_id', item.product_id)
+      .eq('status', 'ready')
+      .order('version', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (!fileRow) {
+      return new Response(
+        JSON.stringify({ error: 'Nenhum arquivo original foi enviado para este produto ainda.' }),
+        {
+          status: 404,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        }
+      );
+    }
+
+    // Consome atomicamente no PostgreSQL
+    const { data: consumed, error: consumeErr } = await admin.rpc('consume_download_grant', {
+      p_grant_id: grantId,
+    });
+
+    if (consumeErr || !consumed) {
+      return new Response(JSON.stringify({ error: consumeErr?.message ?? 'Download negado' }), {
+        status: 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const { data: signed, error: signErr } = await admin.storage
+      .from('product-originals')
+      .createSignedUrl(fileRow.storage_path, 60, { download: fileRow.file_name });
+
+    if (signErr || !signed) {
+      return new Response(JSON.stringify({ error: 'Erro ao gerar URL de download' }), {
+        status: 500,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    // Em ambiente local Docker, SUPABASE_URL interno aponta para http://kong:8000;
+    // reescreve apenas o host interno para o endereço acessível pelo navegador local.
+    const publicBaseUrl = Deno.env.get('PUBLIC_SUPABASE_URL') ?? 'http://127.0.0.1:54321';
+    const browserSignedUrl = signed.signedUrl.startsWith('http://kong:8000')
+      ? signed.signedUrl.replace('http://kong:8000', publicBaseUrl)
+      : signed.signedUrl;
+
+    return new Response(JSON.stringify({ signedUrl: browserSignedUrl, expiresInSeconds: 60 }), {
+      status: 200,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  } catch (err) {
+    return new Response(
+      JSON.stringify({ error: err instanceof Error ? err.message : 'Erro interno' }),
+      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    );
+  }
+});

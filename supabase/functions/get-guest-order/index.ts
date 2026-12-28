@@ -1,0 +1,98 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+};
+
+async function sha256Hex(value: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+
+  try {
+    const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
+    const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+    const admin = createClient(supabaseUrl, serviceKey);
+
+    const { orderId, guestAccessToken } = (await req.json()) as {
+      orderId: string;
+      guestAccessToken: string;
+    };
+
+    if (!orderId || !guestAccessToken) {
+      return new Response(JSON.stringify({ error: 'orderId e guestAccessToken obrigatórios' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const tokenHash = await sha256Hex(guestAccessToken);
+
+    const { data: order, error: ordErr } = await admin
+      .from('orders')
+      .select('id, store_id, order_number, status, total, paid_amount, currency, guest_access_token_hash, guest_access_expires_at')
+      .eq('id', orderId)
+      .maybeSingle();
+
+    if (
+      ordErr ||
+      !order ||
+      order.guest_access_token_hash !== tokenHash ||
+      !order.guest_access_expires_at ||
+      new Date(order.guest_access_expires_at) <= new Date()
+    ) {
+      return new Response(JSON.stringify({ error: 'Pedido não encontrado ou token inválido' }), {
+        status: 404,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const { data: items } = await admin
+      .from('order_items')
+      .select('id, title_snapshot, unit_price, quantity, line_total')
+      .eq('order_id', order.id);
+
+    const itemIds = (items ?? []).map((i) => i.id);
+    const { data: grants } =
+      itemIds.length > 0
+        ? await admin
+            .from('download_grants')
+            .select('id, order_item_id, max_downloads, download_count, expires_at, revoked_at')
+            .in('order_item_id', itemIds)
+        : { data: [] };
+
+    const { data: payments } = await admin
+      .from('payments')
+      .select('id, payment_connection_id, provider, provider_payment_id, status, amount, currency')
+      .eq('order_id', order.id);
+
+    return new Response(
+      JSON.stringify({
+        order: {
+          id: order.id,
+          store_id: order.store_id,
+          order_number: order.order_number,
+          status: order.status,
+          total: order.total,
+          paid_amount: order.paid_amount,
+          currency: order.currency,
+        },
+        items: items ?? [],
+        grants: grants ?? [],
+        payments: payments ?? [],
+      }),
+      { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    );
+  } catch (err) {
+    return new Response(
+      JSON.stringify({ error: err instanceof Error ? err.message : 'Erro interno' }),
+      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    );
+  }
+});

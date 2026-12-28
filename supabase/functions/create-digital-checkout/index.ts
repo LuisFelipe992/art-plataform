@@ -1,0 +1,186 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+};
+
+async function sha256Hex(value: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+
+  try {
+    const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
+    const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+    const admin = createClient(supabaseUrl, serviceKey);
+
+    const body = await req.json();
+    const { storeId, items, customerEmail, customerName } = body as {
+      storeId: string;
+      items: Array<{ productId: string; quantity: number }>;
+      customerEmail: string;
+      customerName: string;
+    };
+
+    if (!storeId || !Array.isArray(items) || items.length === 0 || !customerEmail || !customerName) {
+      return new Response(JSON.stringify({ error: 'Dados obrigatórios ausentes.' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const emailNormalized = customerEmail.trim().toLowerCase();
+    const productIds = items.map((i) => i.productId);
+
+    // Recalcula preços exclusivamente no servidor a partir de produtos publicados da loja
+    const { data: products, error: prodErr } = await admin
+      .from('products')
+      .select('id, store_id, type, title, description, price, currency, license_terms_version, status')
+      .eq('store_id', storeId)
+      .eq('status', 'published')
+      .in('id', productIds);
+
+    if (prodErr || !products || products.length !== new Set(productIds).size) {
+      return new Response(JSON.stringify({ error: 'Um ou mais produtos estão indisponíveis.' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const productMap = new Map(products.map((p) => [p.id, p]));
+    let subtotal = 0;
+
+    const orderItemsPayload = [];
+    for (const item of items) {
+      const prod = productMap.get(item.productId)!;
+      const qty = Math.max(1, Math.floor(item.quantity));
+      const unitPrice = Number(prod.price);
+      const lineTotal = Number((unitPrice * qty).toFixed(2));
+      subtotal = Number((subtotal + lineTotal).toFixed(2));
+
+      let metadataSnapshot: Record<string, unknown> = {};
+      if (prod.type === 'bundle') {
+        const { data: bundleRows } = await admin
+          .from('bundle_items')
+          .select('included_product_id')
+          .eq('bundle_product_id', prod.id)
+          .eq('store_id', storeId);
+        const incIds = (bundleRows ?? []).map((r) => r.included_product_id);
+        const { data: files } = await admin
+          .from('product_files')
+          .select('id, product_id, version, checksum')
+          .eq('store_id', storeId)
+          .eq('status', 'ready')
+          .in('product_id', incIds);
+        metadataSnapshot = { bundle_items_snapshot: files ?? [] };
+      }
+
+      orderItemsPayload.push({
+        store_id: storeId,
+        item_type: 'digital_product',
+        product_id: prod.id,
+        title_snapshot: prod.title,
+        description_snapshot: prod.description,
+        unit_price: unitPrice,
+        quantity: qty,
+        discount_total: 0,
+        line_total: lineTotal,
+        license_snapshot: { version: prod.license_terms_version },
+        metadata_snapshot: metadataSnapshot,
+      });
+    }
+
+    // Upsert customer por loja/email
+    const { data: customer, error: custErr } = await admin
+      .from('customers')
+      .upsert(
+        { store_id: storeId, email_normalized: emailNormalized, name: customerName.trim() },
+        { onConflict: 'store_id,email_normalized' }
+      )
+      .select('id')
+      .single();
+
+    if (custErr || !customer) throw new Error(custErr?.message ?? 'Erro ao registrar cliente');
+
+    const rawGuestToken = crypto.randomUUID() + crypto.randomUUID().replace(/-/g, '');
+    const tokenHash = await sha256Hex(rawGuestToken);
+    const orderNumber = `ORD-${Date.now().toString(36).toUpperCase()}`;
+
+    const { data: order, error: orderErr } = await admin
+      .from('orders')
+      .insert({
+        store_id: storeId,
+        customer_id: customer.id,
+        order_number: orderNumber,
+        order_type: 'digital_product',
+        status: 'pending_payment',
+        currency: 'BRL',
+        subtotal,
+        total: subtotal,
+        guest_access_token_hash: tokenHash,
+        guest_access_expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+      })
+      .select()
+      .single();
+
+    if (orderErr || !order) throw new Error(orderErr?.message ?? 'Erro ao criar pedido');
+
+    const { error: itemsErr } = await admin.from('order_items').insert(
+      orderItemsPayload.map((oi) => ({
+        ...oi,
+        customer_id: customer.id,
+        order_id: order.id,
+      }))
+    );
+    if (itemsErr) throw new Error(itemsErr.message);
+
+    // Se houver conexão de pagamento ativa (ex.: sandbox), cria a intenção de pagamento Pix
+    let pixQrCodeText: string | null = null;
+    const { data: activeConn } = await admin
+      .from('payment_connections')
+      .select('id, provider')
+      .eq('store_id', storeId)
+      .eq('status', 'active')
+      .limit(1)
+      .maybeSingle();
+
+    if (activeConn) {
+      const providerPaymentId = `sbx_${order.id.replace(/-/g, '').slice(0, 16)}`;
+      await admin.from('payments').insert({
+        store_id: storeId,
+        order_id: order.id,
+        payment_connection_id: activeConn.id,
+        provider: activeConn.provider,
+        provider_payment_id: providerPaymentId,
+        status: 'pending',
+        amount: order.total,
+        currency: order.currency,
+        payment_method: 'pix',
+        idempotency_key: `chk_${order.id}`,
+      });
+      pixQrCodeText = `00020126580014BR.GOV.BCB.PIX0136${providerPaymentId}5204000053039865406${Number(order.total).toFixed(2)}5802BR`;
+    }
+
+    return new Response(
+      JSON.stringify({
+        orderId: order.id,
+        orderNumber: order.order_number,
+        total: order.total,
+        guestAccessToken: rawGuestToken,
+        pixQrCodeText,
+      }),
+      { status: 201, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    );
+  } catch (err) {
+    return new Response(
+      JSON.stringify({ error: err instanceof Error ? err.message : 'Erro interno' }),
+      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    );
+  }
+});
