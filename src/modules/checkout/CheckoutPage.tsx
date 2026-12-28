@@ -42,7 +42,16 @@ export function CheckoutPage() {
       });
 
       if (fnErr || !data?.orderId) {
-        throw new Error(fnErr?.message ?? data?.error ?? 'Erro ao criar pedido.');
+        let msg = fnErr?.message ?? data?.error ?? 'Erro ao criar pedido.';
+        if (fnErr && typeof (fnErr as { context?: { json?: () => Promise<{ error?: string }> } }).context?.json === 'function') {
+          try {
+            const errBody = await (fnErr as { context: { json: () => Promise<{ error?: string }> } }).context.json();
+            if (errBody?.error) msg = errBody.error;
+          } catch {
+            // fallback
+          }
+        }
+        throw new Error(msg);
       }
 
       const sandbox = new SandboxPaymentProvider();
