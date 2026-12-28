@@ -136,38 +136,23 @@ export function StoreCatalogPage({ forcedType }: { forcedType?: 'digital_art' | 
           Buscando obras...
         </p>
       ) : products.length === 0 ? (
-        <p className="muted" style={{ marginTop: '1.5rem' }}>
-          Nenhum produto publicado encontrado com os filtros selecionados.
-        </p>
+        <div className="card" style={{ marginTop: '1.5rem' }}>
+          <p className="muted" style={{ margin: 0 }}>
+            Nenhum produto publicado encontrado com os filtros selecionados.
+          </p>
+        </div>
       ) : (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))',
-            gap: '1.25rem',
-            marginTop: '1.5rem',
-          }}
-        >
+        <div className="product-grid">
           {products.map((item) => {
             const preview = item.media?.[0];
             return (
-              <article key={item.id} className="card" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                <div
-                  style={{
-                    aspectRatio: '4 / 3',
-                    borderRadius: 'var(--radius-sm)',
-                    overflow: 'hidden',
-                    background: 'var(--color-surface-alt)',
-                    display: 'grid',
-                    placeItems: 'center',
-                  }}
-                >
+              <article key={item.id} className="product-card">
+                <div className="product-thumb">
                   {preview ? (
                     <img
                       src={getPublicPreviewUrl(preview.storage_path)}
                       alt={`Prévia de ${item.title}`}
                       loading="lazy"
-                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                     />
                   ) : (
                     <span className="muted">Prévia em processamento</span>
@@ -176,15 +161,17 @@ export function StoreCatalogPage({ forcedType }: { forcedType?: 'digital_art' | 
                 <span className="badge" style={{ alignSelf: 'flex-start', marginTop: '0.25rem' }}>
                   {item.type === 'bundle' ? 'Kit' : 'Arte Digital'}
                 </span>
-                <h2 style={{ fontSize: '1.125rem', marginTop: '0.25rem' }}>{item.title}</h2>
+                <h2 style={{ fontSize: '1.15rem', margin: '0.15rem 0 0' }}>{item.title}</h2>
                 <p className="muted" style={{ flex: 1, margin: 0 }}>
                   {item.description.slice(0, 100)}
                 </p>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '0.75rem' }}>
-                  <strong>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '0.5rem', paddingTop: '0.5rem', borderTop: '1px solid var(--color-border)' }}>
+                  <strong style={{ fontSize: '1.05rem' }}>
                     {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: item.currency }).format(item.price)}
                   </strong>
-                  <Link to={`/loja/${store.slug}/produto/${item.slug}`}>Ver obra</Link>
+                  <Link to={`/loja/${store.slug}/produto/${item.slug}`} className="btn btn-secondary" style={{ minHeight: '38px', padding: '0.4rem 0.85rem' }}>
+                    Ver obra
+                  </Link>
                 </div>
               </article>
             );

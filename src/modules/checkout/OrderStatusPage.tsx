@@ -48,7 +48,14 @@ export function OrderStatusPage() {
   const [data, setData] = useState<GuestOrderResponse | null>(null);
   const [loading, setLoading] = useState(Boolean(guestToken));
   const [error, setError] = useState<string | null>(null);
+  const [copiedMsg, setCopiedMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  function handleCopy(text: string, label: string) {
+    void navigator.clipboard?.writeText(text);
+    setCopiedMsg(label);
+    setTimeout(() => setCopiedMsg(null), 2500);
+  }
 
   async function loadOrder() {
     if (!orderId || !guestToken) return;
@@ -121,6 +128,12 @@ export function OrderStatusPage() {
         </div>
       )}
 
+      {copiedMsg && (
+        <div className="alert alert-success" role="status" style={{ marginTop: '1rem' }}>
+          {copiedMsg}
+        </div>
+      )}
+
       {loading ? (
         <p className="muted" style={{ marginTop: '1rem' }}>Consultando status do pedido...</p>
       ) : data ? (
@@ -149,7 +162,7 @@ export function OrderStatusPage() {
                         <button
                           type="button"
                           className="btn btn-secondary"
-                          onClick={() => void navigator.clipboard?.writeText(activeConn.details?.pix_key ?? '')}
+                          onClick={() => handleCopy(activeConn.details?.pix_key ?? '', 'Chave Pix copiada!')}
                         >
                           Copiar chave Pix
                         </button>
@@ -226,7 +239,7 @@ export function OrderStatusPage() {
         <button
           type="button"
           className="btn btn-secondary"
-          onClick={() => void navigator.clipboard?.writeText(window.location.href)}
+          onClick={() => handleCopy(window.location.href, 'Link do pedido copiado!')}
         >
           Copiar link deste pedido
         </button>

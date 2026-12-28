@@ -83,26 +83,28 @@ export function DashboardPage() {
   return (
     <div className="dashboard-layout">
       <header className="topbar">
-        <div>
-          <p className="brand-eyebrow" style={{ marginBottom: 0 }}>
-            Ateliê Digital • Fundação Multi-Tenant
-          </p>
-          <strong>Olá, {profile?.display_name ?? user?.email}</strong>
-        </div>
+        <div className="topbar-inner">
+          <div>
+            <p className="brand-eyebrow" style={{ marginBottom: 0 }}>
+              Ateliê Digital • Fundação Multi-Tenant
+            </p>
+            <strong>Olá, {profile?.display_name ?? user?.email}</strong>
+          </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-          {activeStore ? (
-            <span className="badge" aria-label="Loja ativa">
-              <Store size={14} style={{ verticalAlign: 'text-bottom', marginRight: 4 }} />
-              Ativa: {activeStore.name} ({activeStore.slug})
-            </span>
-          ) : (
-            <span className="muted">Nenhuma loja selecionada</span>
-          )}
-          <button className="btn btn-secondary" type="button" onClick={() => void signOut()}>
-            <LogOut size={16} />
-            Sair
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+            {activeStore ? (
+              <span className="badge" aria-label="Loja ativa">
+                <Store size={14} />
+                Ativa: {activeStore.name} ({activeStore.slug})
+              </span>
+            ) : (
+              <span className="muted">Nenhuma loja selecionada</span>
+            )}
+            <button className="btn btn-secondary" type="button" onClick={() => void signOut()}>
+              <LogOut size={16} />
+              Sair
+            </button>
+          </div>
         </div>
       </header>
 

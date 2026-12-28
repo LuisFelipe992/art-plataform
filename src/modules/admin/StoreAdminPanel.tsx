@@ -168,7 +168,7 @@ export function StoreAdminPanel({ store }: { store: StoreRecord }) {
         </Link>
       </div>
 
-      <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1.25rem', flexWrap: 'wrap' }} role="tablist">
+      <div className="tab-bar" role="tablist">
         <button type="button" role="tab" aria-selected={tab === 'products'} className={`btn ${tab === 'products' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setTab('products')}>
           Produtos ({products.length})
         </button>
