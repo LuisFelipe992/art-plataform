@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 
-type PaymentMethodKind = 'pix_manual' | 'bank_transfer' | 'paypal';
+type PaymentMethodKind = 'pix_manual' | 'bank_transfer' | 'paypal' | 'mercado_pago' | 'asaas' | 'efi';
 
 interface PaymentConnectionRow {
   id: string;
@@ -17,6 +17,9 @@ const PROVIDER_LABELS: Record<string, string> = {
   pix_manual: 'Pix (Chave do Lojista)',
   bank_transfer: 'Transferência Bancária',
   paypal: 'PayPal',
+  mercado_pago: 'Mercado Pago (Confirmação Automática)',
+  asaas: 'Asaas (Confirmação Automática)',
+  efi: 'Efí / Gerencianet (Confirmação Automática)',
 };
 
 export function PaymentSettingsAdminTab({ storeId }: { storeId: string }) {
@@ -76,13 +79,18 @@ export function PaymentSettingsAdminTab({ storeId }: { storeId: string }) {
         if (!paypalEmail.trim()) throw new Error('Informe o e-mail ou link do PayPal.');
         details = { paypal_email: paypalEmail.trim(), holder_name: holderName.trim() };
         ref = paypalEmail.trim();
+      } else {
+        details = { holder_name: holderName.trim(), mode: 'webhook_auto' };
+        ref = holderName.trim() || provider;
       }
+
+      const isManual = provider === 'pix_manual' || provider === 'bank_transfer' || provider === 'paypal';
 
       const { error: upErr } = await supabase.from('payment_connections').upsert(
         {
           store_id: storeId,
           provider,
-          status: 'active',
+          status: isManual ? 'active' : 'pending',
           external_account_reference: ref,
           details,
         },
@@ -90,7 +98,11 @@ export function PaymentSettingsAdminTab({ storeId }: { storeId: string }) {
       );
       if (upErr) throw new Error(upErr.message);
 
-      setFeedback(`${PROVIDER_LABELS[provider]} salvo e ativado na vitrine!`);
+      setFeedback(
+        isManual
+          ? `${PROVIDER_LABELS[provider]} salvo e ativado na vitrine!`
+          : `${PROVIDER_LABELS[provider]} registrado! Configure a API Key nos Secrets do Supabase e o Webhook para confirmação automática.`
+      );
       setPixKey('');
       setBankName('');
       setAgency('');
@@ -139,11 +151,21 @@ export function PaymentSettingsAdminTab({ storeId }: { storeId: string }) {
             onChange={(e) => setProvider(e.target.value as PaymentMethodKind)}
             style={{ minHeight: '44px', padding: '0.5rem' }}
           >
-            <option value="pix_manual">Pix (Chave Pix)</option>
-            <option value="bank_transfer">Conta Bancária (TED / Transferência)</option>
-            <option value="paypal">PayPal</option>
+            <option value="pix_manual">Pix (Chave Pix — confirmação manual)</option>
+            <option value="bank_transfer">Conta Bancária (TED / Transferência — manual)</option>
+            <option value="paypal">PayPal (E-mail / Link — manual)</option>
+            <option value="mercado_pago">Mercado Pago (Pix/Cartão automático via Webhook)</option>
+            <option value="asaas">Asaas (Pix/Boleto/Cartão automático via Webhook)</option>
+            <option value="efi">Efí / Gerencianet (Pix automático via Webhook)</option>
           </select>
         </div>
+
+        {(provider === 'mercado_pago' || provider === 'asaas' || provider === 'efi') && (
+          <div className="alert alert-success" style={{ margin: 0 }}>
+            <strong>Webhook automático:</strong> aponte o painel do provedor para{' '}
+            <code>https://gahbkrpaciafkdmtrcba.supabase.co/functions/v1/payment-webhook</code>
+          </div>
+        )}
 
         <div className="field">
           <label htmlFor="pay-holder">Nome do titular / favorecido</label>

@@ -71,7 +71,8 @@ export function App() {
               <Route path="encomendas" element={<StoreCommissionsPage />} />
             </Route>
 
-            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/" element={<Navigate to="/loja/felps" replace />} />
+            <Route path="*" element={<Navigate to="/loja/felps" replace />} />
           </Routes>
         </Suspense>
       </BrowserRouter>

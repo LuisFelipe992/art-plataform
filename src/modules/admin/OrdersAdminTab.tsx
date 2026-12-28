@@ -32,7 +32,13 @@ export function OrdersAdminTab({ storeId }: { storeId: string }) {
       setError(err.message);
       return;
     }
-    setOrders((data ?? []) as AdminOrderRow[]);
+    const sorted = ((data ?? []) as AdminOrderRow[]).sort((a, b) => {
+      const aPending = a.status === 'pending_payment' ? 0 : 1;
+      const bPending = b.status === 'pending_payment' ? 0 : 1;
+      if (aPending !== bPending) return aPending - bPending;
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    });
+    setOrders(sorted);
   }
 
   useEffect(() => {
