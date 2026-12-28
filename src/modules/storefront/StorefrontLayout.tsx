@@ -96,6 +96,8 @@ export function StorefrontLayout({ children }: { children?: ReactNode }) {
           <Link to={`/loja/${bundle.store.slug}/catalogo`}>Catálogo</Link>
           <Link to={`/loja/${bundle.store.slug}/kits`}>Kits</Link>
           <Link to={`/loja/${bundle.store.slug}/encomendas`}>Encomendas</Link>
+          <Link to={`/loja/${bundle.store.slug}/carrinho`}>Carrinho</Link>
+          <Link to={`/loja/${bundle.store.slug}/meus-pedidos`}>Meus pedidos</Link>
           <Link to={`/loja/${bundle.store.slug}/politicas`}>Políticas & Contato</Link>
         </nav>
       </header>

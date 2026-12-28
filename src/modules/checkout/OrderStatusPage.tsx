@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import type { PublicStoreBundle } from '@/modules/storefront/storefrontService';
+import { saveRecentOrder } from './recentOrdersStore';
 
 interface GuestOrderResponse {
   order: {
@@ -61,7 +62,14 @@ export function OrderStatusPage() {
       setError(fnErr?.message ?? res?.error ?? 'Não foi possível carregar o pedido.');
       return;
     }
-    setData(res as GuestOrderResponse);
+    const orderData = res as GuestOrderResponse;
+    setData(orderData);
+    saveRecentOrder(store.id, {
+      orderId: orderData.order.id,
+      orderNumber: orderData.order.order_number,
+      guestToken,
+      createdAt: new Date().toISOString(),
+    });
   }
 
   useEffect(() => {
@@ -214,7 +222,17 @@ export function OrderStatusPage() {
         </div>
       ) : null}
 
-      <div style={{ marginTop: '1.5rem' }}>
+      <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '1.5rem' }}>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => void navigator.clipboard?.writeText(window.location.href)}
+        >
+          Copiar link deste pedido
+        </button>
+        <Link to={`/loja/${store.slug}/meus-pedidos`} className="btn btn-secondary" style={{ textDecoration: 'none' }}>
+          Meus pedidos
+        </Link>
         <Link to={`/loja/${store.slug}/catalogo`} className="btn btn-secondary" style={{ textDecoration: 'none' }}>
           Voltar ao catálogo
         </Link>

@@ -30,6 +30,9 @@ const CheckoutPage = lazy(() =>
 const OrderStatusPage = lazy(() =>
   import('@/modules/checkout/OrderStatusPage').then((m) => ({ default: m.OrderStatusPage }))
 );
+const MyOrdersPage = lazy(() =>
+  import('@/modules/checkout/MyOrdersPage').then((m) => ({ default: m.MyOrdersPage }))
+);
 const StoreCommissionsPage = lazy(() =>
   import('@/modules/commissions/StoreCommissionsPage').then((m) => ({ default: m.StoreCommissionsPage }))
 );
@@ -68,6 +71,7 @@ export function App() {
               <Route path="politicas" element={<StoreLegalPage />} />
               <Route path="carrinho" element={<CheckoutPage />} />
               <Route path="pedido/:orderId" element={<OrderStatusPage />} />
+              <Route path="meus-pedidos" element={<MyOrdersPage />} />
               <Route path="encomendas" element={<StoreCommissionsPage />} />
             </Route>
 

@@ -8,6 +8,7 @@ import {
 } from '@/modules/cart/cartStore';
 import type { PublicStoreBundle } from '@/modules/storefront/storefrontService';
 import { supabase } from '@/lib/supabase';
+import { saveRecentOrder } from './recentOrdersStore';
 
 interface PublicPaymentMethod {
   id: string;
@@ -81,6 +82,13 @@ export function CheckoutPage() {
         }
         throw new Error(msg);
       }
+
+      saveRecentOrder(store.id, {
+        orderId: data.orderId,
+        orderNumber: data.orderNumber ?? data.orderId,
+        guestToken: data.guestAccessToken,
+        createdAt: new Date().toISOString(),
+      });
 
       clearDigitalCart(store.id);
       setItems([]);
