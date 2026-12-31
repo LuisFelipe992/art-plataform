@@ -48,11 +48,21 @@ export const storeThemeConfigSchema = z.object({
       banner_url: safeMediaUrlSchema,
     })
     .default({}),
+  watermark: z
+    .object({
+      enabled: z.boolean().default(true),
+      text: z.string().trim().max(48).default('ATELIÊ DIGITAL • PRÉVIA'),
+      layout: z.enum(['grid', 'center', 'bottom']).default('grid'),
+      color: z.enum(['light', 'dark']).default('light'),
+      opacity: z.number().min(0.1).max(0.85).default(0.42),
+    })
+    .default({}),
   logo_url: safeMediaUrlSchema,
   favicon_url: safeMediaUrlSchema,
 });
 
 export type StoreThemeConfig = z.infer<typeof storeThemeConfigSchema>;
+export type StoreWatermarkConfig = StoreThemeConfig['watermark'];
 
 export function parseStoreThemeConfig(raw: unknown): StoreThemeConfig {
   const result = storeThemeConfigSchema.safeParse(raw ?? {});

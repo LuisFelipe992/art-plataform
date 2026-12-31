@@ -23,7 +23,7 @@ export function RegisterPage() {
     }
 
     setSubmitting(true);
-    const { error: signUpError } = await signUp(email.trim(), password, displayName);
+    const { error: signUpError, needsEmailConfirmation } = await signUp(email.trim(), password, displayName);
     setSubmitting(false);
 
     if (signUpError) {
@@ -31,8 +31,14 @@ export function RegisterPage() {
       return;
     }
 
-    setSuccess('Conta criada! Verifique seu e-mail ou entre no painel.');
-    setTimeout(() => navigate('/dashboard', { replace: true }), 800);
+    if (needsEmailConfirmation) {
+      setSuccess(
+        'Conta criada! Enviamos um e-mail de confirmação com link direto para este site. Clique no link do e-mail para ativar sua conta.'
+      );
+    } else {
+      setSuccess('Conta criada! Redirecionando para o painel...');
+      setTimeout(() => navigate('/dashboard', { replace: true }), 600);
+    }
   }
 
   return (

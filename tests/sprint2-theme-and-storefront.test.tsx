@@ -34,4 +34,24 @@ describe('Sprint 2 — Tema Dinâmico e Tokens Seguros', () => {
     expect(parsed.colors.primary).toBe('#2d2438');
     expect(parsed.logo_url).toBeUndefined();
   });
+
+  it('valida configuração customizável de marca d agua com fallback seguro', () => {
+    const parsed = parseStoreThemeConfig({
+      watermark: {
+        enabled: true,
+        text: 'ESTÚDIO FELPS • PRÉVIA',
+        layout: 'bottom',
+        color: 'dark',
+        opacity: 0.65,
+      },
+    });
+    expect(parsed.watermark.text).toBe('ESTÚDIO FELPS • PRÉVIA');
+    expect(parsed.watermark.layout).toBe('bottom');
+    expect(parsed.watermark.color).toBe('dark');
+    expect(parsed.watermark.opacity).toBe(0.65);
+
+    const defaults = parseStoreThemeConfig({});
+    expect(defaults.watermark.enabled).toBe(true);
+    expect(defaults.watermark.layout).toBe('grid');
+  });
 });

@@ -14,11 +14,14 @@ import {
   type AdminProduct,
 } from './catalogAdminService';
 import { getPublicPreviewUrl } from '@/modules/storefront/storefrontService';
+import type { StoreWatermarkConfig } from '@/modules/storefront/themeSchema';
 
 interface Props {
   storeId: string;
   products: AdminProduct[];
   categories: AdminCategory[];
+  watermark?: StoreWatermarkConfig;
+  onOpenWatermarkSettings?: () => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -28,7 +31,7 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function ProductsAdminTab({ storeId, products, categories, onRefresh }: Props) {
+export function ProductsAdminTab({ storeId, products, categories, watermark, onOpenWatermarkSettings, onRefresh }: Props) {
   const [subView, setSubView] = useState<'list' | 'new_art' | 'new_pack' | 'edit'>('list');
   const [editing, setEditing] = useState<AdminProduct | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -193,10 +196,11 @@ export function ProductsAdminTab({ storeId, products, categories, onRefresh }: P
       const mainRes = await uploadProductOriginalFile(storeId, createdProduct.id, mainFile, {
         fileRole: 'main',
         generatePreview: !coverFile,
+        watermark,
       });
 
       if (coverFile) {
-        await uploadCustomPreviewImage(storeId, createdProduct.id, coverFile);
+        await uploadCustomPreviewImage(storeId, createdProduct.id, coverFile, watermark);
       }
 
       if (includePsd && psdFile) {
@@ -251,7 +255,7 @@ export function ProductsAdminTab({ storeId, products, categories, onRefresh }: P
       });
 
       if (coverFile) {
-        await uploadCustomPreviewImage(storeId, bundle.id, coverFile);
+        await uploadCustomPreviewImage(storeId, bundle.id, coverFile, watermark);
       }
       if (publishNow) {
         await updateProductStatus(storeId, bundle.id, 'published');
@@ -305,6 +309,7 @@ export function ProductsAdminTab({ storeId, products, categories, onRefresh }: P
       const res = await uploadProductOriginalFile(storeId, productId, file, {
         fileRole: role,
         generatePreview: role === 'main',
+        watermark,
       });
       setFeedback(
         role === 'psd'
@@ -327,7 +332,7 @@ export function ProductsAdminTab({ storeId, products, categories, onRefresh }: P
     setFeedback(null);
     setBusy(true);
     try {
-      await uploadCustomPreviewImage(storeId, productId, file);
+      await uploadCustomPreviewImage(storeId, productId, file, watermark);
       setFeedback('Imagem de prévia substituída com sucesso (sem duplicar arquivos antigos)!');
       await onRefresh();
     } catch (err) {
@@ -486,32 +491,38 @@ export function ProductsAdminTab({ storeId, products, categories, onRefresh }: P
 
   return (
     <div style={{ marginTop: '1.5rem' }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="subnav" role="navigation" aria-label="Modo de catálogo">
           <button
             type="button"
-            className={`btn ${subView === 'list' ? 'btn-primary' : 'btn-secondary'}`}
+            className={`subnav-btn ${subView === 'list' ? 'active' : ''}`}
             onClick={() => setSubView('list')}
           >
             Catálogo ({activeProducts.length})
           </button>
           <button
             type="button"
-            className={`btn ${subView === 'new_art' ? 'btn-primary' : 'btn-secondary'}`}
+            className={`subnav-btn ${subView === 'new_art' ? 'active' : ''}`}
             onClick={startNewArt}
           >
-            <PlusCircle size={16} />
+            <PlusCircle size={15} />
             Nova Arte
           </button>
           <button
             type="button"
-            className={`btn ${subView === 'new_pack' ? 'btn-primary' : 'btn-secondary'}`}
+            className={`subnav-btn ${subView === 'new_pack' ? 'active' : ''}`}
             onClick={startNewPack}
           >
-            <Layers size={16} />
+            <Layers size={15} />
             Criar Pack Promocional
           </button>
         </div>
+
+        {onOpenWatermarkSettings && (
+          <button type="button" className="btn btn-secondary" onClick={onOpenWatermarkSettings} style={{ minHeight: '38px', fontSize: '0.85rem' }}>
+            Marca d&apos;água: {watermark?.enabled === false ? 'Desativada' : `"${watermark?.text || 'ATELIÊ DIGITAL'}"`} (Configurar)
+          </button>
+        )}
       </div>
 
       {error && <div className="alert alert-error" role="alert" style={{ marginTop: '1rem' }}>{error}</div>}
@@ -611,7 +622,7 @@ export function ProductsAdminTab({ storeId, products, categories, onRefresh }: P
                         Despublicar
                       </button>
                     )}
-                    <button type="button" className="btn btn-secondary" onClick={() => void handleDelete(p)}>
+                    <button type="button" className="btn btn-danger" onClick={() => void handleDelete(p)}>
                       <Trash2 size={15} />
                       Remover
                     </button>

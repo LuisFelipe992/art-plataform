@@ -289,27 +289,27 @@ export function CommissionAdminTab({ storeId }: { storeId: string }) {
 
   return (
     <div style={{ marginTop: '1.5rem' }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="subnav" role="navigation" aria-label="Modo de encomendas">
           <button
             type="button"
-            className={`btn ${subTab === 'requests' ? 'btn-primary' : 'btn-secondary'}`}
+            className={`subnav-btn ${subTab === 'requests' ? 'active' : ''}`}
             onClick={() => setSubTab('requests')}
           >
-            <MessageSquare size={16} />
+            <MessageSquare size={15} />
             Solicitações & Chat ({requests.length})
             {pendingActionCount > 0 && (
-              <span className="badge" style={{ background: '#c87d55', color: '#fff' }}>
+              <span className="badge" style={{ background: '#c87d55', color: '#fff', border: 'none' }}>
                 {pendingActionCount}
               </span>
             )}
           </button>
           <button
             type="button"
-            className={`btn ${subTab === 'services' ? 'btn-primary' : 'btn-secondary'}`}
+            className={`subnav-btn ${subTab === 'services' ? 'active' : ''}`}
             onClick={() => setSubTab('services')}
           >
-            <ClipboardList size={16} />
+            <ClipboardList size={15} />
             Serviços Ofertados ({services.length})
           </button>
         </div>

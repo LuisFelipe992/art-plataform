@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { supabase } from '@/lib/supabase';
-import { storeThemeConfigSchema, type StoreThemeConfig } from '@/modules/storefront/themeSchema';
+import {
+  storeThemeConfigSchema,
+  type StoreThemeConfig,
+  type StoreWatermarkConfig,
+} from '@/modules/storefront/themeSchema';
 import { computeSha256Hex, detectFileMagicMime, isRenderableImageMime } from './fileValidation';
 
 export interface AdminCategory {
@@ -348,7 +352,7 @@ export async function uploadProductOriginalFile(
   storeId: string,
   productId: string,
   file: File,
-  options?: { fileRole?: 'main' | 'psd'; generatePreview?: boolean }
+  options?: { fileRole?: 'main' | 'psd'; generatePreview?: boolean; watermark?: StoreWatermarkConfig }
 ): Promise<{ fileId: string; version: number; checksum: string; previewGenerated: boolean }> {
   const fileRole = options?.fileRole ?? 'main';
   const generatePreview = options?.generatePreview ?? fileRole === 'main';
@@ -436,7 +440,7 @@ export async function uploadProductOriginalFile(
 
   let previewGenerated = false;
   if (generatePreview && isRenderableImageMime(realMime)) {
-    const preview = await createWatermarkedPreviewPayload(file);
+    const preview = await createWatermarkedPreviewPayload(file, options?.watermark);
     if (preview) {
       const { error: prevErr } = await supabase.functions.invoke('process-product-preview', {
         body: {
@@ -464,13 +468,14 @@ export async function uploadProductOriginalFile(
 export async function uploadCustomPreviewImage(
   storeId: string,
   productId: string,
-  previewFile: File
+  previewFile: File,
+  watermark?: StoreWatermarkConfig
 ): Promise<void> {
   const realMime = await detectFileMagicMime(previewFile);
   if (!isRenderableImageMime(realMime)) {
     throw new Error('A imagem de vitrine deve ser PNG, JPG, WEBP, GIF ou BMP válido.');
   }
-  const preview = await createWatermarkedPreviewPayload(previewFile);
+  const preview = await createWatermarkedPreviewPayload(previewFile, watermark);
   if (!preview) {
     throw new Error('Não foi possível processar a imagem de prévia.');
   }
@@ -551,7 +556,8 @@ export async function uploadStoreAsset(
 }
 
 export async function createWatermarkedPreviewPayload(
-  file: File
+  file: File,
+  watermark?: StoreWatermarkConfig
 ): Promise<{ base64: string; mimeType: 'image/webp' | 'image/jpeg' | 'image/png' } | null> {
   if (typeof document === 'undefined') return null;
   let bitmap: ImageBitmap | null = null;
@@ -595,29 +601,67 @@ export async function createWatermarkedPreviewPayload(
     ctx.fillRect(0, 0, width, height);
     ctx.drawImage(drawable, 0, 0, width, height);
 
-    // Grade diagonal sutil com sombra para proteger qualquer proporção (retrato, quadrado ou paisagem)
-    const minSide = Math.min(width, height);
-    const fontSize = Math.max(14, Math.round(minSide / 16));
-    ctx.save();
-    ctx.font = `bold ${fontSize}px Georgia, serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.translate(width / 2, height / 2);
-    ctx.rotate(-0.42);
+    const wmEnabled = watermark?.enabled ?? true;
+    const wmText = watermark?.text?.trim() || 'ATELIÊ DIGITAL • PRÉVIA';
+    const wmLayout = watermark?.layout ?? 'grid';
+    const wmColor = watermark?.color ?? 'light';
+    const wmOpacity = Math.min(0.85, Math.max(0.1, watermark?.opacity ?? 0.42));
 
-    const stepX = Math.max(200, fontSize * 12);
-    const stepY = Math.max(110, fontSize * 5.5);
-    const span = Math.hypot(width, height);
+    if (wmEnabled && wmText) {
+      const minSide = Math.min(width, height);
+      const fgColor =
+        wmColor === 'dark'
+          ? `rgba(24, 20, 30, ${wmOpacity})`
+          : `rgba(255, 255, 255, ${wmOpacity})`;
+      const shadowColor =
+        wmColor === 'dark'
+          ? `rgba(255, 255, 255, ${Math.min(0.55, wmOpacity * 0.7)})`
+          : `rgba(20, 16, 26, ${Math.min(0.5, wmOpacity * 0.65)})`;
 
-    for (let y = -span; y <= span; y += stepY) {
-      for (let x = -span; x <= span; x += stepX) {
-        ctx.fillStyle = 'rgba(20, 16, 26, 0.22)';
-        ctx.fillText('ATELIÊ DIGITAL • PRÉVIA', x + 1, y + 1);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
-        ctx.fillText('ATELIÊ DIGITAL • PRÉVIA', x, y);
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      if (wmLayout === 'bottom') {
+        const barH = Math.max(32, Math.round(height * 0.085));
+        const fontSize = Math.max(13, Math.round(barH * 0.46));
+        ctx.fillStyle =
+          wmColor === 'dark'
+            ? `rgba(255, 255, 255, ${Math.min(0.82, wmOpacity + 0.2)})`
+            : `rgba(20, 16, 26, ${Math.min(0.75, wmOpacity + 0.15)})`;
+        ctx.fillRect(0, height - barH, width, barH);
+        ctx.font = `bold ${fontSize}px Georgia, serif`;
+        ctx.fillStyle = wmColor === 'dark' ? '#1c1721' : '#ffffff';
+        ctx.fillText(wmText, width / 2, height - barH / 2);
+      } else if (wmLayout === 'center') {
+        const fontSize = Math.max(20, Math.round(minSide / 10));
+        ctx.font = `bold ${fontSize}px Georgia, serif`;
+        ctx.translate(width / 2, height / 2);
+        ctx.rotate(-0.35);
+        ctx.fillStyle = shadowColor;
+        ctx.fillText(wmText, 2, 2);
+        ctx.fillStyle = fgColor;
+        ctx.fillText(wmText, 0, 0);
+      } else {
+        const fontSize = Math.max(14, Math.round(minSide / 16));
+        ctx.font = `bold ${fontSize}px Georgia, serif`;
+        ctx.translate(width / 2, height / 2);
+        ctx.rotate(-0.42);
+        const stepX = Math.max(190, fontSize * Math.max(10, wmText.length * 0.72));
+        const stepY = Math.max(105, fontSize * 5.2);
+        const span = Math.hypot(width, height);
+
+        for (let y = -span; y <= span; y += stepY) {
+          for (let x = -span; x <= span; x += stepX) {
+            ctx.fillStyle = shadowColor;
+            ctx.fillText(wmText, x + 1, y + 1);
+            ctx.fillStyle = fgColor;
+            ctx.fillText(wmText, x, y);
+          }
+        }
       }
+      ctx.restore();
     }
-    ctx.restore();
 
     let dataUrl = canvas.toDataURL('image/webp', 0.86);
     let mimeType: 'image/webp' | 'image/jpeg' | 'image/png' = 'image/webp';

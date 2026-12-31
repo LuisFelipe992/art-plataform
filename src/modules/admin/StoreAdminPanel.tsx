@@ -1,6 +1,17 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  BarChart3,
+  CreditCard,
+  ExternalLink,
+  FolderTree,
+  MessageSquare,
+  Package,
+  Palette,
+  Settings,
+  ShoppingBag,
+} from 'lucide-react';
+import {
   createAdminCategory,
   fetchStoreThemeDraft,
   listAdminCategories,
@@ -195,43 +206,53 @@ export function StoreAdminPanel({ store, onStoreUpdated }: StoreAdminPanelProps)
     <section className="card" aria-labelledby="admin-panel-title">
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
         <div>
-          <h2 id="admin-panel-title">Gerenciar: {store.name}</h2>
-          <p className="muted" style={{ margin: 0 }}>
-            Vitrine: <code>/loja/{store.slug}</code>
+          <p className="brand-eyebrow" style={{ marginBottom: '0.15rem' }}>Painel da Loja</p>
+          <h2 id="admin-panel-title" style={{ margin: 0 }}>{store.name}</h2>
+          <p className="muted" style={{ margin: '0.15rem 0 0', fontSize: '0.88rem' }}>
+            Vitrine pública: <code>/loja/{store.slug}</code>
           </p>
         </div>
 
         <Link to={`/loja/${store.slug}`} className="btn btn-secondary">
-          Abrir vitrine pública →
+          <ExternalLink size={16} />
+          Abrir vitrine pública
         </Link>
       </div>
 
-      <div className="tab-bar" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === 'products'} className={`btn ${tab === 'products' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setTab('products')}>
+      <nav className="tab-bar" role="tablist" aria-label="Menu da loja">
+        <button type="button" role="tab" aria-selected={tab === 'products'} className={`tab-item ${tab === 'products' ? 'active' : ''}`} onClick={() => setTab('products')}>
+          <Package size={16} />
           Produtos & Packs ({products.filter((p) => p.status !== 'archived').length})
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'orders'} className={`btn ${tab === 'orders' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setTab('orders')}>
+        <button type="button" role="tab" aria-selected={tab === 'orders'} className={`tab-item ${tab === 'orders' ? 'active' : ''}`} onClick={() => setTab('orders')}>
+          <ShoppingBag size={16} />
           Pedidos
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'payments'} className={`btn ${tab === 'payments' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setTab('payments')}>
+        <button type="button" role="tab" aria-selected={tab === 'payments'} className={`tab-item ${tab === 'payments' ? 'active' : ''}`} onClick={() => setTab('payments')}>
+          <CreditCard size={16} />
           Pagamentos & Pix
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'categories'} className={`btn ${tab === 'categories' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setTab('categories')}>
+        <button type="button" role="tab" aria-selected={tab === 'categories'} className={`tab-item ${tab === 'categories' ? 'active' : ''}`} onClick={() => setTab('categories')}>
+          <FolderTree size={16} />
           Categorias ({categories.length})
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'commissions'} className={`btn ${tab === 'commissions' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setTab('commissions')}>
+        <button type="button" role="tab" aria-selected={tab === 'commissions'} className={`tab-item ${tab === 'commissions' ? 'active' : ''}`} onClick={() => setTab('commissions')}>
+          <MessageSquare size={16} />
           Encomendas
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'analytics'} className={`btn ${tab === 'analytics' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setTab('analytics')}>
-          Analytics & Financeiro
+        <button type="button" role="tab" aria-selected={tab === 'analytics'} className={`tab-item ${tab === 'analytics' ? 'active' : ''}`} onClick={() => setTab('analytics')}>
+          <BarChart3 size={16} />
+          Analytics & Relatórios
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'theme'} className={`btn ${tab === 'theme' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setTab('theme')}>
-          Logo & Aparência
+        <button type="button" role="tab" aria-selected={tab === 'theme'} className={`tab-item ${tab === 'theme' ? 'active' : ''}`} onClick={() => setTab('theme')}>
+          <Palette size={16} />
+          Logo, Marca d&apos;Água & Visual
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'settings'} className={`btn ${tab === 'settings' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setTab('settings')}>
+        <button type="button" role="tab" aria-selected={tab === 'settings'} className={`tab-item ${tab === 'settings' ? 'active' : ''}`} onClick={() => setTab('settings')}>
+          <Settings size={16} />
           Dados da Loja
         </button>
-      </div>
+      </nav>
 
       {error && <div className="alert alert-error" role="alert" style={{ marginTop: '1rem' }}>{error}</div>}
       {feedback && <div className="alert alert-success" role="status" style={{ marginTop: '1rem' }}>{feedback}</div>}
@@ -241,6 +262,8 @@ export function StoreAdminPanel({ store, onStoreUpdated }: StoreAdminPanelProps)
           storeId={store.id}
           products={products}
           categories={categories}
+          watermark={theme.watermark}
+          onOpenWatermarkSettings={() => setTab('theme')}
           onRefresh={loadStoreData}
         />
       )}
@@ -550,6 +573,103 @@ export function StoreAdminPanel({ store, onStoreUpdated }: StoreAdminPanelProps)
               </div>
             </div>
 
+            {/* Customização da Marca d'Água das Prévias */}
+            <div className="info-panel" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                <strong>Marca d&apos;Água das Prévias</strong>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', cursor: 'pointer', fontSize: '0.88rem', fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    checked={theme.watermark.enabled}
+                    onChange={(e) =>
+                      setTheme({ ...theme, watermark: { ...theme.watermark, enabled: e.target.checked } })
+                    }
+                    style={{ width: 'auto', minHeight: 'auto' }}
+                  />
+                  Ativar proteção nas prévias
+                </label>
+              </div>
+
+              {theme.watermark.enabled && (
+                <>
+                  <div className="field">
+                    <label htmlFor="wm-text">Texto da marca d&apos;água</label>
+                    <input
+                      id="wm-text"
+                      type="text"
+                      maxLength={48}
+                      value={theme.watermark.text}
+                      placeholder={`${store.name} • PRÉVIA`}
+                      onChange={(e) =>
+                        setTheme({ ...theme, watermark: { ...theme.watermark, text: e.target.value } })
+                      }
+                    />
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.6rem' }}>
+                    <div className="field">
+                      <label htmlFor="wm-layout">Posição / Estilo</label>
+                      <select
+                        id="wm-layout"
+                        value={theme.watermark.layout}
+                        onChange={(e) =>
+                          setTheme({
+                            ...theme,
+                            watermark: {
+                              ...theme.watermark,
+                              layout: e.target.value as StoreThemeConfig['watermark']['layout'],
+                            },
+                          })
+                        }
+                      >
+                        <option value="grid">Grade diagonal (toda imagem)</option>
+                        <option value="center">Centralizada inclinada</option>
+                        <option value="bottom">Faixa discreta inferior</option>
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label htmlFor="wm-color">Tom do texto</label>
+                      <select
+                        id="wm-color"
+                        value={theme.watermark.color}
+                        onChange={(e) =>
+                          setTheme({
+                            ...theme,
+                            watermark: {
+                              ...theme.watermark,
+                              color: e.target.value as StoreThemeConfig['watermark']['color'],
+                            },
+                          })
+                        }
+                      >
+                        <option value="light">Clara (branco translúcido)</option>
+                        <option value="dark">Escura (grafite translúcido)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="wm-opacity">
+                      Opacidade ({Math.round(theme.watermark.opacity * 100)}%)
+                    </label>
+                    <input
+                      id="wm-opacity"
+                      type="range"
+                      min="0.1"
+                      max="0.85"
+                      step="0.05"
+                      value={theme.watermark.opacity}
+                      onChange={(e) =>
+                        setTheme({
+                          ...theme,
+                          watermark: { ...theme.watermark, opacity: Number(e.target.value) },
+                        })
+                      }
+                      style={{ minHeight: 'auto', padding: 0 }}
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+
             <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
               <button type="button" className="btn btn-secondary" onClick={() => void handleThemeAction(false)}>
                 Salvar rascunho
@@ -569,52 +689,126 @@ export function StoreAdminPanel({ store, onStoreUpdated }: StoreAdminPanelProps)
               fontFamily: 'var(--font-body)',
               borderRadius: 'var(--radius-lg)',
               alignSelf: 'start',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '1rem',
             }}
           >
-            <p className="brand-eyebrow" style={{ color: 'var(--color-accent)' }}>Prévia ao vivo da vitrine</p>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.85rem' }}>
-              {theme.logo_url && (
-                <img
-                  src={theme.logo_url}
-                  alt="Prévia da logo"
-                  style={{ width: '38px', height: '38px', objectFit: 'contain', borderRadius: 'var(--radius-sm)', background: 'var(--color-surface)' }}
-                />
-              )}
-              <strong style={{ fontFamily: 'var(--font-heading)', fontSize: '1.1rem' }}>{store.name}</strong>
+            <div>
+              <p className="brand-eyebrow" style={{ color: 'var(--color-accent)' }}>Prévia ao vivo da vitrine</p>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.85rem' }}>
+                {theme.logo_url && (
+                  <img
+                    src={theme.logo_url}
+                    alt="Prévia da logo"
+                    style={{ width: '38px', height: '38px', objectFit: 'contain', borderRadius: 'var(--radius-sm)', background: 'var(--color-surface)' }}
+                  />
+                )}
+                <strong style={{ fontFamily: 'var(--font-heading)', fontSize: '1.1rem' }}>{store.name}</strong>
+              </div>
+
+              <div
+                style={{
+                  background: 'var(--color-surface)',
+                  borderRadius: 'var(--radius-md)',
+                  padding: '1rem',
+                  border: '1px solid rgba(128,128,128,0.2)',
+                }}
+              >
+                {theme.hero.banner_url && (
+                  <img
+                    src={theme.hero.banner_url}
+                    alt="Prévia do banner"
+                    style={{ width: '100%', height: '120px', objectFit: 'cover', borderRadius: 'var(--radius-sm)', marginBottom: '0.75rem' }}
+                  />
+                )}
+                <h3 style={{ fontFamily: 'var(--font-heading)', margin: '0 0 0.35rem' }}>
+                  {theme.hero.title || store.name}
+                </h3>
+                <p style={{ color: 'var(--color-muted)', margin: '0 0 0.85rem', fontSize: '0.9rem' }}>
+                  {theme.hero.subtitle || store.description || 'Artes digitais prontas e coleções exclusivas.'}
+                </p>
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <button type="button" className="btn btn-primary" style={getThemedPrimaryButtonStyle(theme)}>
+                    Explorar catálogo
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={theme.button.style === 'pill' ? { borderRadius: '9999px' } : undefined}
+                  >
+                    Ver kits
+                  </button>
+                </div>
+              </div>
             </div>
 
-            <div
-              style={{
-                background: 'var(--color-surface)',
-                borderRadius: 'var(--radius-md)',
-                padding: '1rem',
-                border: '1px solid rgba(128,128,128,0.2)',
-              }}
-            >
-              {theme.hero.banner_url && (
-                <img
-                  src={theme.hero.banner_url}
-                  alt="Prévia do banner"
-                  style={{ width: '100%', height: '120px', objectFit: 'cover', borderRadius: 'var(--radius-sm)', marginBottom: '0.75rem' }}
-                />
-              )}
-              <h3 style={{ fontFamily: 'var(--font-heading)', margin: '0 0 0.35rem' }}>
-                {theme.hero.title || store.name}
-              </h3>
-              <p style={{ color: 'var(--color-muted)', margin: '0 0 0.85rem', fontSize: '0.9rem' }}>
-                {theme.hero.subtitle || store.description || 'Artes digitais prontas e coleções exclusivas.'}
-              </p>
-              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                <button type="button" className="btn btn-primary" style={getThemedPrimaryButtonStyle(theme)}>
-                  Explorar catálogo
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  style={theme.button.style === 'pill' ? { borderRadius: '9999px' } : undefined}
-                >
-                  Ver kits
-                </button>
+            <div style={{ background: 'var(--color-surface)', borderRadius: 'var(--radius-md)', padding: '0.85rem', border: '1px solid rgba(128,128,128,0.2)' }}>
+              <strong style={{ fontSize: '0.85rem', display: 'block', marginBottom: '0.5rem' }}>
+                Simulação da Marca d&apos;Água nas Artes
+              </strong>
+              <div
+                style={{
+                  position: 'relative',
+                  height: '130px',
+                  borderRadius: 'var(--radius-sm)',
+                  overflow: 'hidden',
+                  background: 'linear-gradient(135deg, #c6a49a 0%, #6f5b76 55%, #3d314a 100%)',
+                  display: 'grid',
+                  placeItems: 'center',
+                }}
+              >
+                {theme.watermark.enabled && (
+                  theme.watermark.layout === 'bottom' ? (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        padding: '0.35rem 0.5rem',
+                        textAlign: 'center',
+                        fontWeight: 700,
+                        fontSize: '0.78rem',
+                        fontFamily: 'Georgia, serif',
+                        background:
+                          theme.watermark.color === 'dark'
+                            ? `rgba(255,255,255,${Math.min(0.85, theme.watermark.opacity + 0.2)})`
+                            : `rgba(20,16,26,${Math.min(0.8, theme.watermark.opacity + 0.15)})`,
+                        color: theme.watermark.color === 'dark' ? '#1c1721' : '#ffffff',
+                      }}
+                    >
+                      {theme.watermark.text || 'ATELIÊ DIGITAL • PRÉVIA'}
+                    </div>
+                  ) : (
+                    <div
+                      style={{
+                        transform: 'rotate(-20deg)',
+                        fontFamily: 'Georgia, serif',
+                        fontWeight: 700,
+                        fontSize: theme.watermark.layout === 'center' ? '1.05rem' : '0.8rem',
+                        letterSpacing: '0.06em',
+                        color: theme.watermark.color === 'dark' ? '#18141e' : '#ffffff',
+                        opacity: theme.watermark.opacity,
+                        textShadow: '0 1px 2px rgba(0,0,0,0.28)',
+                        textAlign: 'center',
+                        userSelect: 'none',
+                      }}
+                    >
+                      {theme.watermark.text || 'ATELIÊ DIGITAL • PRÉVIA'}
+                      {theme.watermark.layout === 'grid' && (
+                        <div style={{ marginTop: '0.65rem' }}>
+                          {theme.watermark.text || 'ATELIÊ DIGITAL • PRÉVIA'}
+                        </div>
+                      )}
+                    </div>
+                  )
+                )}
+                {!theme.watermark.enabled && (
+                  <span style={{ color: '#fff', fontSize: '0.82rem', opacity: 0.85 }}>
+                    Prévia limpa (sem marca d&apos;água)
+                  </span>
+                )}
               </div>
             </div>
           </div>
