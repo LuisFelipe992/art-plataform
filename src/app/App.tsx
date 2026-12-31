@@ -36,6 +36,9 @@ const MyOrdersPage = lazy(() =>
 const StoreCommissionsPage = lazy(() =>
   import('@/modules/commissions/StoreCommissionsPage').then((m) => ({ default: m.StoreCommissionsPage }))
 );
+const CommissionDetailPage = lazy(() =>
+  import('@/modules/commissions/CommissionDetailPage').then((m) => ({ default: m.CommissionDetailPage }))
+);
 
 function RouteFallback() {
   return (
@@ -73,6 +76,7 @@ export function App() {
               <Route path="pedido/:orderId" element={<OrderStatusPage />} />
               <Route path="meus-pedidos" element={<MyOrdersPage />} />
               <Route path="encomendas" element={<StoreCommissionsPage />} />
+              <Route path="encomenda/:requestId" element={<CommissionDetailPage />} />
             </Route>
 
             <Route path="/" element={<Navigate to="/loja/felps" replace />} />

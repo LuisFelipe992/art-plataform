@@ -35,7 +35,7 @@ Deno.serve(async (req) => {
     // Valida posse por guest token ou JWT autenticado antes de consumir grant
     const { data: grantInfo } = await admin
       .from('download_grants')
-      .select('id, store_id, order_item_id, customer_id')
+      .select('id, store_id, order_item_id, commission_deliverable_id, customer_id')
       .eq('id', grantId)
       .maybeSingle();
 
@@ -70,6 +70,29 @@ Deno.serve(async (req) => {
           authorized = true;
         }
       }
+    } else if (guestAccessToken && grantInfo.commission_deliverable_id) {
+      const tokenHash = await sha256Hex(guestAccessToken);
+      const { data: deliv } = await admin
+        .from('commission_deliverables')
+        .select('commission_request_id')
+        .eq('id', grantInfo.commission_deliverable_id)
+        .maybeSingle();
+
+      if (deliv?.commission_request_id) {
+        const { data: reqObj } = await admin
+          .from('commission_requests')
+          .select('guest_access_token_hash, guest_access_expires_at')
+          .eq('id', deliv.commission_request_id)
+          .maybeSingle();
+
+        if (
+          reqObj?.guest_access_token_hash === tokenHash &&
+          reqObj?.guest_access_expires_at &&
+          new Date(reqObj.guest_access_expires_at) > new Date()
+        ) {
+          authorized = true;
+        }
+      }
     }
 
     if (!authorized) {
@@ -79,54 +102,66 @@ Deno.serve(async (req) => {
       });
     }
 
-    // Busca arquivo original privado do item ANTES de consumir o contador
-    const { data: item } = await admin
-      .from('order_items')
-      .select('product_id, metadata_snapshot')
-      .eq('id', grantInfo.order_item_id)
-      .maybeSingle();
-
-    if (!item?.product_id) {
-      return new Response(JSON.stringify({ error: 'Item do pedido não encontrado' }), {
-        status: 404,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
-    }
-
-    const snapFiles = (item.metadata_snapshot as { bundle_items_snapshot?: Array<{ id?: string; product_id?: string }> } | null)?.bundle_items_snapshot;
+    let bucketName = 'product-originals';
     let fileRows: Array<{ storage_path: string; file_name: string }> = [];
 
-    if (Array.isArray(snapFiles) && snapFiles.length > 0) {
-      const fileIds = snapFiles.map((s) => s.id).filter(Boolean) as string[];
-      if (fileIds.length > 0) {
-        const { data: bundleFiles } = await admin
-          .from('product_files')
-          .select('storage_path, file_name')
-          .in('id', fileIds);
-        fileRows = bundleFiles ?? [];
-      }
+    if (grantInfo.commission_deliverable_id) {
+      bucketName = 'commission-deliverables';
+      const { data: delivFile } = await admin
+        .from('commission_deliverables')
+        .select('storage_path, file_name')
+        .eq('id', grantInfo.commission_deliverable_id)
+        .maybeSingle();
+      if (delivFile) fileRows = [delivFile];
     } else {
-      const { data: activeFiles } = await admin
-        .from('product_files')
-        .select('storage_path, file_name, file_role, version')
-        .eq('product_id', item.product_id)
-        .eq('status', 'ready')
-        .order('version', { ascending: false });
+      // Busca arquivo original privado do item ANTES de consumir o contador
+      const { data: item } = await admin
+        .from('order_items')
+        .select('product_id, metadata_snapshot')
+        .eq('id', grantInfo.order_item_id)
+        .maybeSingle();
 
-      // Seleciona o arquivo ativo mais recente para cada papel ('main' e 'psd')
-      const seenRoles = new Set<string>();
-      for (const f of activeFiles ?? []) {
-        const role = (f as { file_role?: string }).file_role ?? 'main';
-        if (!seenRoles.has(role)) {
-          seenRoles.add(role);
-          fileRows.push({ storage_path: f.storage_path, file_name: f.file_name });
+      if (!item?.product_id) {
+        return new Response(JSON.stringify({ error: 'Item do pedido não encontrado' }), {
+          status: 404,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+
+      const snapFiles = (item.metadata_snapshot as { bundle_items_snapshot?: Array<{ id?: string; product_id?: string }> } | null)?.bundle_items_snapshot;
+
+      if (Array.isArray(snapFiles) && snapFiles.length > 0) {
+        const fileIds = snapFiles.map((s) => s.id).filter(Boolean) as string[];
+        if (fileIds.length > 0) {
+          const { data: bundleFiles } = await admin
+            .from('product_files')
+            .select('storage_path, file_name')
+            .in('id', fileIds);
+          fileRows = bundleFiles ?? [];
+        }
+      } else {
+        const { data: activeFiles } = await admin
+          .from('product_files')
+          .select('storage_path, file_name, file_role, version')
+          .eq('product_id', item.product_id)
+          .eq('status', 'ready')
+          .order('version', { ascending: false });
+
+        // Seleciona o arquivo ativo mais recente para cada papel ('main' e 'psd')
+        const seenRoles = new Set<string>();
+        for (const f of activeFiles ?? []) {
+          const role = (f as { file_role?: string }).file_role ?? 'main';
+          if (!seenRoles.has(role)) {
+            seenRoles.add(role);
+            fileRows.push({ storage_path: f.storage_path, file_name: f.file_name });
+          }
         }
       }
     }
 
     if (fileRows.length === 0) {
       return new Response(
-        JSON.stringify({ error: 'Nenhum arquivo original foi enviado para este produto ainda.' }),
+        JSON.stringify({ error: 'Nenhum arquivo original foi enviado para este item ainda.' }),
         {
           status: 404,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -151,7 +186,7 @@ Deno.serve(async (req) => {
 
     for (const f of fileRows) {
       const { data: signed, error: signErr } = await admin.storage
-        .from('product-originals')
+        .from(bucketName)
         .createSignedUrl(f.storage_path, 60, { download: f.file_name });
       if (!signErr && signed) {
         const browserUrl = signed.signedUrl.startsWith('http://kong:8000')

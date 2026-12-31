@@ -248,7 +248,9 @@ export function StoreAdminPanel({ store, onStoreUpdated }: StoreAdminPanelProps)
       {tab === 'orders' && <OrdersAdminTab storeId={store.id} />}
       {tab === 'payments' && <PaymentSettingsAdminTab storeId={store.id} />}
       {tab === 'commissions' && <CommissionAdminTab storeId={store.id} />}
-      {tab === 'analytics' && <AnalyticsAdminTab storeId={store.id} />}
+      {tab === 'analytics' && (
+        <AnalyticsAdminTab storeId={store.id} storeName={store.name} storeSlug={store.slug} />
+      )}
 
       {tab === 'categories' && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1.5rem', marginTop: '1.5rem' }}>
