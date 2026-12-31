@@ -66,10 +66,11 @@ export function StoreProductDetailPage() {
               alt={`Prévia de ${product.title}`}
               style={{
                 width: '100%',
-                maxHeight: '420px',
-                objectFit: 'cover',
+                maxHeight: '460px',
+                objectFit: 'contain',
                 borderRadius: 'var(--radius-md)',
                 background: 'var(--color-surface-alt)',
+                padding: '0.5rem',
               }}
             />
           ))}

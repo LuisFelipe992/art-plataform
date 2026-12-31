@@ -9,6 +9,8 @@ import {
   type PublicStoreBundle,
 } from './storefrontService';
 
+import { getThemedPrimaryButtonStyle } from './themeSchema';
+
 export function StoreHomePage() {
   const { store, theme } = useOutletContext<PublicStoreBundle>();
   const [categories, setCategories] = useState<PublicCategory[]>([]);
@@ -31,31 +33,66 @@ export function StoreHomePage() {
     };
   }, [store.id]);
 
+  const primaryBtnStyle = getThemedPrimaryButtonStyle(theme);
+  const secondaryBtnStyle = theme.button.style === 'pill' ? { borderRadius: '9999px' } : undefined;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '2.5rem' }}>
       <section
         className="card"
         style={{
           background: 'linear-gradient(135deg, var(--color-surface) 0%, var(--color-surface-alt) 100%)',
-          padding: '2.5rem 2rem',
+          padding: '2.25rem 2rem',
+          display: 'grid',
+          gridTemplateColumns: theme.hero.banner_url ? 'repeat(auto-fit, minmax(260px, 1fr))' : '1fr',
+          gap: '1.5rem',
+          alignItems: 'center',
         }}
         aria-labelledby="hero-title"
       >
-        <p className="brand-eyebrow">Coleção Autoral</p>
-        <h1 id="hero-title" style={{ fontSize: 'clamp(1.75rem, 3vw, 2.5rem)' }}>
-          {theme.hero.title ?? store.name}
-        </h1>
-        <p className="muted" style={{ maxWidth: '64ch' }}>
-          {theme.hero.subtitle ?? store.description ?? 'Artes digitais prontas e coleções exclusivas.'}
-        </p>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginTop: '1.5rem' }}>
-          <Link to={`/loja/${store.slug}/catalogo`} className="btn btn-primary" style={{ textDecoration: 'none' }}>
-            Explorar catálogo
-          </Link>
-          <Link to={`/loja/${store.slug}/kits`} className="btn btn-secondary" style={{ textDecoration: 'none' }}>
-            Ver kits
-          </Link>
+        <div>
+          <p className="brand-eyebrow">Coleção Autoral</p>
+          <h1 id="hero-title" style={{ fontSize: 'clamp(1.75rem, 3vw, 2.5rem)', fontFamily: 'var(--font-heading)' }}>
+            {theme.hero.title || store.name}
+          </h1>
+          <p className="muted" style={{ maxWidth: '64ch' }}>
+            {theme.hero.subtitle || store.description || 'Artes digitais prontas e coleções exclusivas.'}
+          </p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginTop: '1.5rem' }}>
+            <Link
+              to={`/loja/${store.slug}/catalogo`}
+              className="btn btn-primary"
+              style={{ textDecoration: 'none', ...primaryBtnStyle }}
+            >
+              Explorar catálogo
+            </Link>
+            <Link
+              to={`/loja/${store.slug}/kits`}
+              className="btn btn-secondary"
+              style={{ textDecoration: 'none', ...secondaryBtnStyle }}
+            >
+              Ver kits
+            </Link>
+          </div>
         </div>
+
+        {theme.hero.banner_url && (
+          <div
+            style={{
+              borderRadius: 'var(--radius-md)',
+              overflow: 'hidden',
+              border: '1px solid var(--color-border)',
+              background: 'var(--color-surface)',
+              maxHeight: '280px',
+            }}
+          >
+            <img
+              src={theme.hero.banner_url}
+              alt={`Banner de ${store.name}`}
+              style={{ width: '100%', height: '100%', maxHeight: '280px', objectFit: 'cover', display: 'block' }}
+            />
+          </div>
+        )}
       </section>
 
       {categories.length > 0 && (

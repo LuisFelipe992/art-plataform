@@ -7,10 +7,16 @@ import {
   listAdminProducts,
   publishStoreTheme,
   saveStoreThemeDraft,
+  uploadStoreAsset,
   type AdminCategory,
   type AdminProduct,
 } from './catalogAdminService';
-import { storeThemeConfigSchema, themeToCssVars, type StoreThemeConfig } from '@/modules/storefront/themeSchema';
+import {
+  getThemedPrimaryButtonStyle,
+  storeThemeConfigSchema,
+  themeToCssVars,
+  type StoreThemeConfig,
+} from '@/modules/storefront/themeSchema';
 import { updateStoreDetails, type StoreRecord } from '@/modules/stores/storeService';
 import { CommissionAdminTab } from '@/modules/commissions/CommissionAdminTab';
 import { AnalyticsAdminTab } from './AnalyticsAdminTab';
@@ -38,6 +44,83 @@ export function StoreAdminPanel({ store, onStoreUpdated }: StoreAdminPanelProps)
 
   const [storeName, setStoreName] = useState(store.name);
   const [storeDesc, setStoreDesc] = useState(store.description ?? '');
+  const [uploadingAsset, setUploadingAsset] = useState<'logo' | 'banner' | null>(null);
+
+  const THEME_PRESETS: Array<{ label: string; colors: StoreThemeConfig['colors'] }> = [
+    {
+      label: 'Ateliê Clássico',
+      colors: {
+        primary: '#2d2438',
+        secondary: '#8c5e58',
+        accent: '#c87d55',
+        background: '#faf7f2',
+        surface: '#ffffff',
+        text: '#1f1a24',
+        muted: '#665e6b',
+      },
+    },
+    {
+      label: 'Galeria Minimal',
+      colors: {
+        primary: '#18181b',
+        secondary: '#52525b',
+        accent: '#2563eb',
+        background: '#f4f4f5',
+        surface: '#ffffff',
+        text: '#09090b',
+        muted: '#71717a',
+      },
+    },
+    {
+      label: 'Botânico Suave',
+      colors: {
+        primary: '#1f4d3a',
+        secondary: '#6b8f71',
+        accent: '#c97b4b',
+        background: '#f3f7f4',
+        surface: '#ffffff',
+        text: '#162920',
+        muted: '#576b60',
+      },
+    },
+    {
+      label: 'Editorial Noturno',
+      colors: {
+        primary: '#e09f7d',
+        secondary: '#9d8ca1',
+        accent: '#f4b982',
+        background: '#16141c',
+        surface: '#211e2a',
+        text: '#f5f2f7',
+        muted: '#b4acc0',
+      },
+    },
+  ];
+
+  async function handleUploadThemeAsset(kind: 'logo' | 'banner', file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    setFeedback(null);
+    setUploadingAsset(kind);
+    try {
+      const publicUrl = await uploadStoreAsset(store.id, kind, file);
+      const nextTheme: StoreThemeConfig =
+        kind === 'logo'
+          ? { ...theme, logo_url: publicUrl }
+          : { ...theme, hero: { ...theme.hero, banner_url: publicUrl } };
+      setTheme(nextTheme);
+      await saveStoreThemeDraft(store.id, nextTheme);
+      setFeedback(
+        kind === 'logo'
+          ? 'Logo enviada! Clique em "Publicar tema" para exibir na vitrine.'
+          : 'Banner enviado! Clique em "Publicar tema" para exibir na vitrine.'
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao enviar imagem.');
+    } finally {
+      setUploadingAsset(null);
+    }
+  }
 
   useEffect(() => {
     setStoreName(store.name);
@@ -197,29 +280,88 @@ export function StoreAdminPanel({ store, onStoreUpdated }: StoreAdminPanelProps)
       )}
 
       {tab === 'theme' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.5rem', marginTop: '1.5rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem', marginTop: '1.5rem' }}>
           <div className="form-stack" style={{ marginTop: 0 }}>
-            <h3>Tokens Visuais</h3>
-            <div className="field">
-              <label htmlFor="theme-primary">Cor Primária</label>
-              <input
-                id="theme-primary"
-                type="color"
-                value={theme.colors.primary}
-                onChange={(e) => setTheme({ ...theme, colors: { ...theme.colors, primary: e.target.value } })}
-              />
+            <h3>Personalização da Loja & Logo</h3>
+
+            <div className="card" style={{ background: 'var(--color-surface-alt)', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <div>
+                <strong>Logotipo da Loja (PNG, JPG ou WEBP)</strong>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
+                  {theme.logo_url ? (
+                    <img
+                      src={theme.logo_url}
+                      alt="Logo da loja"
+                      style={{ width: '56px', height: '56px', objectFit: 'contain', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-border)', background: '#fff' }}
+                    />
+                  ) : (
+                    <span className="muted" style={{ fontSize: '0.88rem' }}>Nenhuma logo definida</span>
+                  )}
+                  <label className="btn btn-secondary" style={{ cursor: 'pointer' }}>
+                    {uploadingAsset === 'logo' ? 'Enviando...' : theme.logo_url ? 'Trocar logo' : 'Enviar logo'}
+                    <input
+                      type="file"
+                      accept=".png,.jpg,.jpeg,.webp"
+                      style={{ display: 'none' }}
+                      disabled={uploadingAsset !== null}
+                      onChange={(e) => {
+                        void handleUploadThemeAsset('logo', e.target.files?.[0]);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  {theme.logo_url && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => setTheme({ ...theme, logo_url: undefined })}
+                    >
+                      Remover logo
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div style={{ borderTop: '1px solid var(--color-border)', paddingTop: '0.75rem' }}>
+                <strong>Imagem de Banner do Topo (Hero)</strong>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
+                  {theme.hero.banner_url ? (
+                    <img
+                      src={theme.hero.banner_url}
+                      alt="Banner da loja"
+                      style={{ width: '96px', height: '56px', objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-border)' }}
+                    />
+                  ) : (
+                    <span className="muted" style={{ fontSize: '0.88rem' }}>Sem banner no topo</span>
+                  )}
+                  <label className="btn btn-secondary" style={{ cursor: 'pointer' }}>
+                    {uploadingAsset === 'banner' ? 'Enviando...' : theme.hero.banner_url ? 'Trocar banner' : 'Enviar banner'}
+                    <input
+                      type="file"
+                      accept=".png,.jpg,.jpeg,.webp"
+                      style={{ display: 'none' }}
+                      disabled={uploadingAsset !== null}
+                      onChange={(e) => {
+                        void handleUploadThemeAsset('banner', e.target.files?.[0]);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  {theme.hero.banner_url && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => setTheme({ ...theme, hero: { ...theme.hero, banner_url: undefined } })}
+                    >
+                      Remover banner
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
+
             <div className="field">
-              <label htmlFor="theme-accent">Cor de Destaque</label>
-              <input
-                id="theme-accent"
-                type="color"
-                value={theme.colors.accent}
-                onChange={(e) => setTheme({ ...theme, colors: { ...theme.colors, accent: e.target.value } })}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="theme-hero">Título do Hero</label>
+              <label htmlFor="theme-hero">Título de Boas-Vindas (Hero)</label>
               <input
                 id="theme-hero"
                 type="text"
@@ -228,12 +370,180 @@ export function StoreAdminPanel({ store, onStoreUpdated }: StoreAdminPanelProps)
                 onChange={(e) => setTheme({ ...theme, hero: { ...theme.hero, title: e.target.value } })}
               />
             </div>
+
+            <div className="field">
+              <label htmlFor="theme-subtitle">Subtítulo da Vitrine</label>
+              <textarea
+                id="theme-subtitle"
+                rows={2}
+                value={theme.hero.subtitle ?? ''}
+                placeholder={store.description || 'Artes digitais prontas e coleções exclusivas.'}
+                onChange={(e) => setTheme({ ...theme, hero: { ...theme.hero, subtitle: e.target.value } })}
+              />
+            </div>
+
+            <div>
+              <strong style={{ display: 'block', marginBottom: '0.4rem', fontSize: '0.9rem' }}>Paletas Prontas (1 clique)</strong>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
+                {THEME_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ minHeight: '36px', padding: '0.3rem 0.7rem', fontSize: '0.85rem' }}
+                    onClick={() => setTheme({ ...theme, colors: { ...preset.colors } })}
+                  >
+                    <span
+                      style={{
+                        width: '12px',
+                        height: '12px',
+                        borderRadius: '50%',
+                        background: preset.colors.primary,
+                        border: '1px solid rgba(0,0,0,0.2)',
+                      }}
+                    />
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.6rem' }}>
+              <div className="field">
+                <label htmlFor="theme-primary">Primária</label>
+                <input
+                  id="theme-primary"
+                  type="color"
+                  value={theme.colors.primary}
+                  onChange={(e) => setTheme({ ...theme, colors: { ...theme.colors, primary: e.target.value } })}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="theme-secondary">Secundária</label>
+                <input
+                  id="theme-secondary"
+                  type="color"
+                  value={theme.colors.secondary}
+                  onChange={(e) => setTheme({ ...theme, colors: { ...theme.colors, secondary: e.target.value } })}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="theme-accent">Destaque</label>
+                <input
+                  id="theme-accent"
+                  type="color"
+                  value={theme.colors.accent}
+                  onChange={(e) => setTheme({ ...theme, colors: { ...theme.colors, accent: e.target.value } })}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="theme-bg">Fundo</label>
+                <input
+                  id="theme-bg"
+                  type="color"
+                  value={theme.colors.background}
+                  onChange={(e) => setTheme({ ...theme, colors: { ...theme.colors, background: e.target.value } })}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="theme-surface">Cartões</label>
+                <input
+                  id="theme-surface"
+                  type="color"
+                  value={theme.colors.surface}
+                  onChange={(e) => setTheme({ ...theme, colors: { ...theme.colors, surface: e.target.value } })}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="theme-text">Texto</label>
+                <input
+                  id="theme-text"
+                  type="color"
+                  value={theme.colors.text}
+                  onChange={(e) => setTheme({ ...theme, colors: { ...theme.colors, text: e.target.value } })}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.65rem' }}>
+              <div className="field">
+                <label htmlFor="theme-font-h">Fonte de Títulos</label>
+                <select
+                  id="theme-font-h"
+                  value={theme.fonts.heading}
+                  onChange={(e) =>
+                    setTheme({
+                      ...theme,
+                      fonts: { ...theme.fonts, heading: e.target.value as StoreThemeConfig['fonts']['heading'] },
+                    })
+                  }
+                >
+                  <option value="Georgia">Georgia (Clássica)</option>
+                  <option value="Playfair Display">Playfair Display</option>
+                  <option value="Lora">Lora</option>
+                  <option value="Merriweather">Merriweather</option>
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="theme-font-b">Fonte do Texto</label>
+                <select
+                  id="theme-font-b"
+                  value={theme.fonts.body}
+                  onChange={(e) =>
+                    setTheme({
+                      ...theme,
+                      fonts: { ...theme.fonts, body: e.target.value as StoreThemeConfig['fonts']['body'] },
+                    })
+                  }
+                >
+                  <option value="system-ui">Padrão do Sistema</option>
+                  <option value="Inter">Inter</option>
+                  <option value="Plus Jakarta Sans">Plus Jakarta Sans</option>
+                  <option value="DM Sans">DM Sans</option>
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="theme-radius">Cantos dos Cards</label>
+                <select
+                  id="theme-radius"
+                  value={theme.radius.scale}
+                  onChange={(e) =>
+                    setTheme({
+                      ...theme,
+                      radius: { scale: e.target.value as StoreThemeConfig['radius']['scale'] },
+                    })
+                  }
+                >
+                  <option value="sharp">Reto (Editorial)</option>
+                  <option value="soft">Suave (Padrão)</option>
+                  <option value="rounded">Arredondado</option>
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="theme-btn">Estilo dos Botões</label>
+                <select
+                  id="theme-btn"
+                  value={theme.button.style}
+                  onChange={(e) =>
+                    setTheme({
+                      ...theme,
+                      button: { style: e.target.value as StoreThemeConfig['button']['style'] },
+                    })
+                  }
+                >
+                  <option value="solid">Sólido</option>
+                  <option value="outline">Contorno (Outline)</option>
+                  <option value="pill">Pílula (Arredondado)</option>
+                </select>
+              </div>
+            </div>
+
             <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
               <button type="button" className="btn btn-secondary" onClick={() => void handleThemeAction(false)}>
                 Salvar rascunho
               </button>
               <button type="button" className="btn btn-primary" onClick={() => void handleThemeAction(true)}>
-                Publicar tema
+                Publicar tema na vitrine
               </button>
             </div>
           </div>
@@ -244,14 +554,57 @@ export function StoreAdminPanel({ store, onStoreUpdated }: StoreAdminPanelProps)
               ...themeToCssVars(theme),
               background: 'var(--color-background)',
               color: 'var(--color-text)',
+              fontFamily: 'var(--font-body)',
+              borderRadius: 'var(--radius-lg)',
+              alignSelf: 'start',
             }}
           >
-            <p className="brand-eyebrow">Prévia ao vivo</p>
-            <h3>{theme.hero.title || store.name}</h3>
-            <p className="muted">Exemplo de aparência da vitrine antes da publicação.</p>
-            <button type="button" className="btn btn-primary" style={{ background: 'var(--color-primary)' }}>
-              Botão de exemplo
-            </button>
+            <p className="brand-eyebrow" style={{ color: 'var(--color-accent)' }}>Prévia ao vivo da vitrine</p>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.85rem' }}>
+              {theme.logo_url && (
+                <img
+                  src={theme.logo_url}
+                  alt="Prévia da logo"
+                  style={{ width: '38px', height: '38px', objectFit: 'contain', borderRadius: 'var(--radius-sm)', background: 'var(--color-surface)' }}
+                />
+              )}
+              <strong style={{ fontFamily: 'var(--font-heading)', fontSize: '1.1rem' }}>{store.name}</strong>
+            </div>
+
+            <div
+              style={{
+                background: 'var(--color-surface)',
+                borderRadius: 'var(--radius-md)',
+                padding: '1rem',
+                border: '1px solid rgba(128,128,128,0.2)',
+              }}
+            >
+              {theme.hero.banner_url && (
+                <img
+                  src={theme.hero.banner_url}
+                  alt="Prévia do banner"
+                  style={{ width: '100%', height: '120px', objectFit: 'cover', borderRadius: 'var(--radius-sm)', marginBottom: '0.75rem' }}
+                />
+              )}
+              <h3 style={{ fontFamily: 'var(--font-heading)', margin: '0 0 0.35rem' }}>
+                {theme.hero.title || store.name}
+              </h3>
+              <p style={{ color: 'var(--color-muted)', margin: '0 0 0.85rem', fontSize: '0.9rem' }}>
+                {theme.hero.subtitle || store.description || 'Artes digitais prontas e coleções exclusivas.'}
+              </p>
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <button type="button" className="btn btn-primary" style={getThemedPrimaryButtonStyle(theme)}>
+                  Explorar catálogo
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={theme.button.style === 'pill' ? { borderRadius: '9999px' } : undefined}
+                >
+                  Ver kits
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

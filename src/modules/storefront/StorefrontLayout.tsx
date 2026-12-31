@@ -77,7 +77,12 @@ export function StorefrontLayout({ children }: { children?: ReactNode }) {
   return (
     <div
       className="dashboard-layout"
-      style={{ ...cssVars, backgroundColor: 'var(--color-background)', color: 'var(--color-text)' }}
+      style={{
+        ...cssVars,
+        backgroundColor: 'var(--color-background)',
+        color: 'var(--color-text)',
+        fontFamily: 'var(--font-body)',
+      }}
     >
       <a href="#store-main" className="sr-only">
         Pular para o conteúdo principal
@@ -90,9 +95,14 @@ export function StorefrontLayout({ children }: { children?: ReactNode }) {
               <img
                 src={bundle.theme.logo_url}
                 alt={`Logotipo ${bundle.store.name}`}
-                width={40}
-                height={40}
-                style={{ borderRadius: 'var(--radius-sm)', objectFit: 'cover' }}
+                width={42}
+                height={42}
+                style={{
+                  borderRadius: 'var(--radius-sm)',
+                  objectFit: 'contain',
+                  background: 'var(--color-surface)',
+                  border: '1px solid var(--color-border)',
+                }}
               />
             )}
             <Link to={`/loja/${bundle.store.slug}`} style={{ textDecoration: 'none', color: 'inherit' }}>

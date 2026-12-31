@@ -149,7 +149,7 @@ a {
 .product-thumb img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
 }
 
@@ -254,7 +254,7 @@ a {
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: #372a47;
+  filter: brightness(0.9);
 }
 
 .btn-secondary {

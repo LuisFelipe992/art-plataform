@@ -106,15 +106,22 @@ Deno.serve(async (req) => {
         fileRows = bundleFiles ?? [];
       }
     } else {
-      const { data: singleFile } = await admin
+      const { data: activeFiles } = await admin
         .from('product_files')
-        .select('storage_path, file_name')
+        .select('storage_path, file_name, file_role, version')
         .eq('product_id', item.product_id)
         .eq('status', 'ready')
-        .order('version', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (singleFile) fileRows = [singleFile];
+        .order('version', { ascending: false });
+
+      // Seleciona o arquivo ativo mais recente para cada papel ('main' e 'psd')
+      const seenRoles = new Set<string>();
+      for (const f of activeFiles ?? []) {
+        const role = (f as { file_role?: string }).file_role ?? 'main';
+        if (!seenRoles.has(role)) {
+          seenRoles.add(role);
+          fileRows.push({ storage_path: f.storage_path, file_name: f.file_name });
+        }
+      }
     }
 
     if (fileRows.length === 0) {

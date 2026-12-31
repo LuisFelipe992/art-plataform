@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { supabase } from '@/lib/supabase';
 import { storeThemeConfigSchema, type StoreThemeConfig } from '@/modules/storefront/themeSchema';
-import { computeSha256Hex, detectFileMagicMime } from './fileValidation';
+import { computeSha256Hex, detectFileMagicMime, isRenderableImageMime } from './fileValidation';
 
 export interface AdminCategory {
   id: string;
@@ -11,6 +11,17 @@ export interface AdminCategory {
   description: string | null;
   sort_order: number;
   status: 'active' | 'archived';
+}
+
+export interface AdminProductFile {
+  id: string;
+  product_id: string;
+  file_name: string;
+  mime_type: string;
+  size_bytes: number;
+  version: number;
+  file_role: 'main' | 'psd';
+  storage_path: string;
 }
 
 export interface AdminProduct {
@@ -27,6 +38,9 @@ export interface AdminProduct {
   currency: string;
   license_terms_version: string;
   published_at: string | null;
+  preview_path?: string | null;
+  active_main_file?: AdminProductFile | null;
+  active_psd_file?: AdminProductFile | null;
 }
 
 export const createProductSchema = z.object({
@@ -65,19 +79,68 @@ export async function createAdminCategory(storeId: string, name: string, slug: s
 }
 
 export async function listAdminProducts(storeId: string): Promise<AdminProduct[]> {
-  const { data, error } = await supabase
-    .from('products')
-    .select(
-      'id, store_id, category_id, type, title, slug, description, status, price, compare_at_price, currency, license_terms_version, published_at'
-    )
-    .eq('store_id', storeId)
-    .order('created_at', { ascending: false });
+  const [{ data, error }, { data: mediaRows }, { data: fileRows }] = await Promise.all([
+    supabase
+      .from('products')
+      .select(
+        'id, store_id, category_id, type, title, slug, description, status, price, compare_at_price, currency, license_terms_version, published_at'
+      )
+      .eq('store_id', storeId)
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('product_media')
+      .select('product_id, storage_path, sort_order')
+      .eq('store_id', storeId)
+      .eq('media_kind', 'preview')
+      .order('sort_order', { ascending: true }),
+    supabase
+      .from('product_files')
+      .select('id, product_id, file_name, mime_type, size_bytes, version, file_role, storage_path')
+      .eq('store_id', storeId)
+      .eq('status', 'ready')
+      .order('version', { ascending: false }),
+  ]);
+
   if (error) throw new Error(error.message);
-  return (data ?? []).map((p) => ({
-    ...(p as AdminProduct),
-    price: Number(p.price),
-    compare_at_price: p.compare_at_price !== null ? Number(p.compare_at_price) : null,
-  }));
+
+  const previewMap = new Map<string, string>();
+  for (const m of mediaRows ?? []) {
+    if (!previewMap.has(m.product_id as string)) {
+      previewMap.set(m.product_id as string, m.storage_path as string);
+    }
+  }
+
+  const mainFileMap = new Map<string, AdminProductFile>();
+  const psdFileMap = new Map<string, AdminProductFile>();
+  for (const f of fileRows ?? []) {
+    const fileItem: AdminProductFile = {
+      id: f.id as string,
+      product_id: f.product_id as string,
+      file_name: f.file_name as string,
+      mime_type: f.mime_type as string,
+      size_bytes: Number(f.size_bytes),
+      version: Number(f.version),
+      file_role: ((f as { file_role?: string }).file_role === 'psd' ? 'psd' : 'main'),
+      storage_path: f.storage_path as string,
+    };
+    if (fileItem.file_role === 'psd') {
+      if (!psdFileMap.has(fileItem.product_id)) psdFileMap.set(fileItem.product_id, fileItem);
+    } else if (!mainFileMap.has(fileItem.product_id)) {
+      mainFileMap.set(fileItem.product_id, fileItem);
+    }
+  }
+
+  return (data ?? []).map((p) => {
+    const id = p.id as string;
+    return {
+      ...(p as AdminProduct),
+      price: Number(p.price),
+      compare_at_price: p.compare_at_price !== null ? Number(p.compare_at_price) : null,
+      preview_path: previewMap.get(id) ?? null,
+      active_main_file: mainFileMap.get(id) ?? null,
+      active_psd_file: psdFileMap.get(id) ?? null,
+    };
+  });
 }
 
 export async function createAdminProduct(input: z.infer<typeof createProductSchema>): Promise<AdminProduct> {
@@ -192,9 +255,27 @@ export async function updateProductStatus(
 }
 
 export async function deleteAdminProduct(storeId: string, productId: string): Promise<'deleted' | 'archived'> {
-  // Remove mídias e arquivos associados primeiro (se não houver pedidos vinculados)
-  await supabase.from('product_media').delete().eq('product_id', productId).eq('store_id', storeId);
-  await supabase.from('product_files').delete().eq('product_id', productId).eq('store_id', storeId);
+  const { count: orderCount } = await supabase
+    .from('order_items')
+    .select('id', { count: 'exact', head: true })
+    .eq('store_id', storeId)
+    .eq('product_id', productId);
+
+  if ((orderCount ?? 0) === 0) {
+    const { data: filesToRemove } = await supabase
+      .from('product_files')
+      .select('storage_path')
+      .eq('product_id', productId)
+      .eq('store_id', storeId);
+
+    const paths = (filesToRemove ?? []).map((f) => f.storage_path as string).filter(Boolean);
+    if (paths.length > 0) {
+      await supabase.storage.from('product-originals').remove(paths);
+    }
+
+    await supabase.from('product_media').delete().eq('product_id', productId).eq('store_id', storeId);
+    await supabase.from('product_files').delete().eq('product_id', productId).eq('store_id', storeId);
+  }
 
   const { error } = await supabase
     .from('products')
@@ -225,16 +306,24 @@ export async function deleteAdminProduct(storeId: string, productId: string): Pr
 export async function uploadProductOriginalFile(
   storeId: string,
   productId: string,
-  file: File
-): Promise<{ fileId: string; version: number; checksum: string }> {
+  file: File,
+  options?: { fileRole?: 'main' | 'psd'; generatePreview?: boolean }
+): Promise<{ fileId: string; version: number; checksum: string; previewGenerated: boolean }> {
+  const fileRole = options?.fileRole ?? 'main';
+  const generatePreview = options?.generatePreview ?? fileRole === 'main';
+
   const realMime = await detectFileMagicMime(file);
   if (realMime === 'svg' || realMime === 'unknown') {
     throw new Error('Formato de arquivo inválido ou inseguro (verificação por magic bytes).');
   }
 
+  if (fileRole === 'psd' && realMime !== 'image/vnd.adobe.photoshop') {
+    throw new Error('O arquivo editável deve ser um .PSD válido (assinatura 8BPS).');
+  }
+
   const checksum = await computeSha256Hex(file);
-  const ext = file.name.split('.').pop()?.toLowerCase() || 'bin';
-  const internalName = `${crypto.randomUUID()}.${ext}`;
+  const ext = file.name.split('.').pop()?.toLowerCase() || (fileRole === 'psd' ? 'psd' : 'bin');
+  const internalName = `${fileRole}-${crypto.randomUUID()}.${ext}`;
   const storagePath = `${storeId}/${productId}/${internalName}`;
 
   const { error: uploadErr } = await supabase.storage
@@ -242,25 +331,23 @@ export async function uploadProductOriginalFile(
     .upload(storagePath, file, { contentType: realMime, upsert: false });
   if (uploadErr) throw new Error(uploadErr.message);
 
-  // Busca versão atual para incrementar sem sobrescrever histórico
-  const { data: existingFiles } = await supabase
-    .from('product_files')
-    .select('id, version')
-    .eq('store_id', storeId)
-    .eq('product_id', productId)
-    .order('version', { ascending: false })
-    .limit(1);
-
-  const nextVersion = existingFiles && existingFiles.length > 0 ? Number(existingFiles[0].version) + 1 : 1;
-
-  if (existingFiles && existingFiles.length > 0) {
-    await supabase
+  // Busca versões existentes no produto e pedidos vinculados
+  const [{ data: existingFiles }, { count: orderCount }] = await Promise.all([
+    supabase
       .from('product_files')
-      .update({ status: 'archived' })
+      .select('id, version, file_role, storage_path, status')
       .eq('store_id', storeId)
       .eq('product_id', productId)
-      .eq('status', 'ready');
-  }
+      .order('version', { ascending: false }),
+    supabase
+      .from('order_items')
+      .select('id', { count: 'exact', head: true })
+      .eq('store_id', storeId)
+      .eq('product_id', productId),
+  ]);
+
+  const maxVersion = (existingFiles ?? []).reduce((acc, f) => Math.max(acc, Number(f.version)), 0);
+  const nextVersion = maxVersion + 1;
 
   const { data: inserted, error: dbErr } = await supabase
     .from('product_files')
@@ -273,28 +360,55 @@ export async function uploadProductOriginalFile(
       size_bytes: file.size,
       checksum,
       version: nextVersion,
+      file_role: fileRole,
       status: 'ready',
     })
     .select('id, version, checksum')
     .single();
 
-  if (dbErr) throw new Error(dbErr.message);
+  if (dbErr) {
+    await supabase.storage.from('product-originals').remove([storagePath]);
+    throw new Error(dbErr.message);
+  }
 
-  // Se for imagem, gera prévia reduzida com marca d'água e envia ao worker (service_role)
-  if (realMime === 'image/png' || realMime === 'image/jpeg' || realMime === 'image/webp') {
-    const previewBase64 = await createWatermarkedPreviewBase64(file);
-    if (previewBase64) {
+  // Substitui arquivos anteriores do mesmo papel ('main' ou 'psd') sem acúmulo órfão
+  const sameRoleOld = (existingFiles ?? []).filter(
+    (f) => ((f as { file_role?: string }).file_role ?? 'main') === fileRole && f.status === 'ready'
+  );
+  if (sameRoleOld.length > 0) {
+    if ((orderCount ?? 0) === 0) {
+      const oldIds = sameRoleOld.map((f) => f.id as string);
+      const oldPaths = sameRoleOld.map((f) => f.storage_path as string).filter(Boolean);
+      await supabase.from('product_files').delete().in('id', oldIds).eq('store_id', storeId);
+      if (oldPaths.length > 0) {
+        await supabase.storage.from('product-originals').remove(oldPaths);
+      }
+    } else {
+      const oldIds = sameRoleOld.map((f) => f.id as string);
+      await supabase
+        .from('product_files')
+        .update({ status: 'archived' })
+        .in('id', oldIds)
+        .eq('store_id', storeId);
+    }
+  }
+
+  let previewGenerated = false;
+  if (generatePreview && isRenderableImageMime(realMime)) {
+    const preview = await createWatermarkedPreviewPayload(file);
+    if (preview) {
       const { error: prevErr } = await supabase.functions.invoke('process-product-preview', {
         body: {
           storeId,
           productId,
-          previewBytesBase64: previewBase64,
-          mimeType: 'image/png',
+          previewBytesBase64: preview.base64,
+          mimeType: preview.mimeType,
         },
       });
       if (prevErr) {
         throw new Error(`Original salvo, mas falha ao gerar prévia: ${prevErr.message}`);
       }
+      previewGenerated = true;
     }
   }
 
@@ -302,25 +416,132 @@ export async function uploadProductOriginalFile(
     fileId: inserted.id as string,
     version: Number(inserted.version),
     checksum: inserted.checksum as string,
+    previewGenerated,
   };
 }
 
-async function createWatermarkedPreviewBase64(file: File): Promise<string | null> {
-  if (typeof document === 'undefined') return null;
-  try {
-    const imgUrl = URL.createObjectURL(file);
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = reject;
-      el.src = imgUrl;
-    });
-    URL.revokeObjectURL(imgUrl);
+export async function uploadCustomPreviewImage(
+  storeId: string,
+  productId: string,
+  previewFile: File
+): Promise<void> {
+  const realMime = await detectFileMagicMime(previewFile);
+  if (!isRenderableImageMime(realMime)) {
+    throw new Error('A imagem de vitrine deve ser PNG, JPG, WEBP, GIF ou BMP válido.');
+  }
+  const preview = await createWatermarkedPreviewPayload(previewFile);
+  if (!preview) {
+    throw new Error('Não foi possível processar a imagem de prévia.');
+  }
+  const { error } = await supabase.functions.invoke('process-product-preview', {
+    body: {
+      storeId,
+      productId,
+      previewBytesBase64: preview.base64,
+      mimeType: preview.mimeType,
+    },
+  });
+  if (error) throw new Error(error.message);
+}
 
-    const maxDim = 800;
-    const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-    const width = Math.max(1, Math.round(img.width * scale));
-    const height = Math.max(1, Math.round(img.height * scale));
+export async function removeProductFileByRole(
+  storeId: string,
+  productId: string,
+  fileRole: 'main' | 'psd'
+): Promise<void> {
+  const [{ data: rows }, { count: orderCount }] = await Promise.all([
+    supabase
+      .from('product_files')
+      .select('id, storage_path')
+      .eq('store_id', storeId)
+      .eq('product_id', productId)
+      .eq('file_role', fileRole)
+      .eq('status', 'ready'),
+    supabase
+      .from('order_items')
+      .select('id', { count: 'exact', head: true })
+      .eq('store_id', storeId)
+      .eq('product_id', productId),
+  ]);
+
+  if (!rows || rows.length === 0) return;
+
+  const ids = rows.map((r) => r.id as string);
+  const paths = rows.map((r) => r.storage_path as string).filter(Boolean);
+
+  if ((orderCount ?? 0) === 0) {
+    await supabase.from('product_files').delete().in('id', ids).eq('store_id', storeId);
+    if (paths.length > 0) {
+      await supabase.storage.from('product-originals').remove(paths);
+    }
+  } else {
+    await supabase
+      .from('product_files')
+      .update({ status: 'archived' })
+      .in('id', ids)
+      .eq('store_id', storeId);
+  }
+}
+
+export async function uploadStoreAsset(
+  storeId: string,
+  kind: 'logo' | 'banner',
+  file: File
+): Promise<string> {
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('A imagem deve ter no máximo 5 MB.');
+  }
+  const realMime = await detectFileMagicMime(file);
+  if (realMime !== 'image/png' && realMime !== 'image/jpeg' && realMime !== 'image/webp') {
+    throw new Error('Envie uma imagem PNG, JPG ou WEBP válida (SVG é bloqueado por segurança).');
+  }
+
+  const ext = realMime === 'image/jpeg' ? 'jpg' : realMime === 'image/webp' ? 'webp' : 'png';
+  const path = `${storeId}/${kind}-${Date.now()}.${ext}`;
+
+  const { error: upErr } = await supabase.storage
+    .from('store-assets')
+    .upload(path, file, { contentType: realMime, upsert: true });
+
+  if (upErr) throw new Error(upErr.message);
+
+  const { data } = supabase.storage.from('store-assets').getPublicUrl(path);
+  return data.publicUrl;
+}
+
+export async function createWatermarkedPreviewPayload(
+  file: File
+): Promise<{ base64: string; mimeType: 'image/webp' | 'image/jpeg' | 'image/png' } | null> {
+  if (typeof document === 'undefined') return null;
+  let bitmap: ImageBitmap | null = null;
+  try {
+    let srcWidth = 0;
+    let srcHeight = 0;
+    let drawable: CanvasImageSource;
+
+    if (typeof createImageBitmap === 'function') {
+      bitmap = await createImageBitmap(file);
+      srcWidth = bitmap.width;
+      srcHeight = bitmap.height;
+      drawable = bitmap;
+    } else {
+      const imgUrl = URL.createObjectURL(file);
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = reject;
+        el.src = imgUrl;
+      });
+      URL.revokeObjectURL(imgUrl);
+      srcWidth = img.naturalWidth || img.width;
+      srcHeight = img.naturalHeight || img.height;
+      drawable = img;
+    }
+
+    const maxDim = 960;
+    const scale = Math.min(1, maxDim / Math.max(srcWidth, srcHeight));
+    const width = Math.max(1, Math.round(srcWidth * scale));
+    const height = Math.max(1, Math.round(srcHeight * scale));
 
     const canvas = document.createElement('canvas');
     canvas.width = width;
@@ -328,20 +549,48 @@ async function createWatermarkedPreviewBase64(file: File): Promise<string | null
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
 
-    ctx.drawImage(img, 0, 0, width, height);
+    // Fundo branco garante renderização limpa para PNG/WEBP/GIF com transparência
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(drawable, 0, 0, width, height);
+
+    // Grade diagonal sutil com sombra para proteger qualquer proporção (retrato, quadrado ou paisagem)
+    const minSide = Math.min(width, height);
+    const fontSize = Math.max(14, Math.round(minSide / 16));
     ctx.save();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.38)';
-    ctx.font = `bold ${Math.max(16, Math.round(width / 18))}px Georgia, serif`;
+    ctx.font = `bold ${fontSize}px Georgia, serif`;
     ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
     ctx.translate(width / 2, height / 2);
-    ctx.rotate(-0.35);
-    ctx.fillText('ATELIÊ DIGITAL • PRÉVIA', 0, 0);
+    ctx.rotate(-0.42);
+
+    const stepX = Math.max(200, fontSize * 12);
+    const stepY = Math.max(110, fontSize * 5.5);
+    const span = Math.hypot(width, height);
+
+    for (let y = -span; y <= span; y += stepY) {
+      for (let x = -span; x <= span; x += stepX) {
+        ctx.fillStyle = 'rgba(20, 16, 26, 0.22)';
+        ctx.fillText('ATELIÊ DIGITAL • PRÉVIA', x + 1, y + 1);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+        ctx.fillText('ATELIÊ DIGITAL • PRÉVIA', x, y);
+      }
+    }
     ctx.restore();
 
-    const dataUrl = canvas.toDataURL('image/png');
-    return dataUrl.split(',')[1] ?? null;
+    let dataUrl = canvas.toDataURL('image/webp', 0.86);
+    let mimeType: 'image/webp' | 'image/jpeg' | 'image/png' = 'image/webp';
+    if (!dataUrl.startsWith('data:image/webp')) {
+      dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+      mimeType = 'image/jpeg';
+    }
+    const base64 = dataUrl.split(',')[1] ?? null;
+    if (!base64) return null;
+    return { base64, mimeType };
   } catch {
     return null;
+  } finally {
+    bitmap?.close();
   }
 }
 

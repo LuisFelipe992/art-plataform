@@ -7,9 +7,10 @@ const safeMediaUrlSchema = z
   .string()
   .trim()
   .refine(
-    (val) => val.startsWith('https://') || val.startsWith('/'),
+    (val) => val === '' || val.startsWith('https://') || val.startsWith('/'),
     'URL de mídia deve usar https:// ou caminho relativo.'
   )
+  .transform((val) => (val === '' ? undefined : val))
   .optional();
 
 export const storeThemeConfigSchema = z.object({
@@ -61,10 +62,11 @@ export function parseStoreThemeConfig(raw: unknown): StoreThemeConfig {
 
 export function themeToCssVars(theme: StoreThemeConfig): CSSProperties {
   const radiusMap = {
-    sharp: '2px',
-    soft: '10px',
-    rounded: '20px',
+    sharp: { sm: '2px', md: '4px', lg: '6px' },
+    soft: { sm: '8px', md: '12px', lg: '18px' },
+    rounded: { sm: '14px', md: '20px', lg: '28px' },
   };
+  const r = radiusMap[theme.radius.scale];
 
   return {
     ['--color-primary' as string]: theme.colors.primary,
@@ -76,6 +78,22 @@ export function themeToCssVars(theme: StoreThemeConfig): CSSProperties {
     ['--color-muted' as string]: theme.colors.muted,
     ['--font-heading' as string]: `'${theme.fonts.heading}', Georgia, serif`,
     ['--font-body' as string]: `'${theme.fonts.body}', system-ui, sans-serif`,
-    ['--radius-md' as string]: radiusMap[theme.radius.scale],
+    ['--radius-sm' as string]: r.sm,
+    ['--radius-md' as string]: r.md,
+    ['--radius-lg' as string]: r.lg,
   };
+}
+
+export function getThemedPrimaryButtonStyle(theme: StoreThemeConfig): CSSProperties {
+  if (theme.button.style === 'pill') {
+    return { borderRadius: '9999px', background: 'var(--color-primary)', color: '#ffffff' };
+  }
+  if (theme.button.style === 'outline') {
+    return {
+      background: 'transparent',
+      color: 'var(--color-primary)',
+      border: '2px solid var(--color-primary)',
+    };
+  }
+  return { background: 'var(--color-primary)', color: '#ffffff' };
 }

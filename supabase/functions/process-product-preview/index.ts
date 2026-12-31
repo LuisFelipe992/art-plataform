@@ -44,11 +44,28 @@ Deno.serve(async (req) => {
     const previewPath = `${storeId}/${productId}/preview-${Date.now()}.${ext}`;
     const binary = Uint8Array.from(atob(previewBytesBase64), (c) => c.charCodeAt(0));
 
+    // Remove prévias anteriores do mesmo produto para evitar acúmulo no bucket e duplicidade na vitrine
+    const { data: existingPreviews } = await admin
+      .from('product_media')
+      .select('id, storage_path')
+      .eq('store_id', storeId)
+      .eq('product_id', productId)
+      .eq('media_kind', 'preview');
+
     const { error: upErr } = await admin.storage
       .from('product-previews')
       .upload(previewPath, binary, { contentType: mimeType, upsert: false });
 
     if (upErr) throw new Error(upErr.message);
+
+    if (existingPreviews && existingPreviews.length > 0) {
+      const oldPaths = existingPreviews.map((m) => m.storage_path).filter(Boolean);
+      if (oldPaths.length > 0) {
+        await admin.storage.from('product-previews').remove(oldPaths);
+      }
+      const oldIds = existingPreviews.map((m) => m.id);
+      await admin.from('product_media').delete().in('id', oldIds).eq('store_id', storeId);
+    }
 
     const { data: media, error: dbErr } = await admin
       .from('product_media')
