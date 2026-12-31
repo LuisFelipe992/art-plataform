@@ -41,6 +41,7 @@ export interface AdminProduct {
   preview_path?: string | null;
   active_main_file?: AdminProductFile | null;
   active_psd_file?: AdminProductFile | null;
+  bundle_product_ids?: string[];
 }
 
 export const createProductSchema = z.object({
@@ -79,7 +80,7 @@ export async function createAdminCategory(storeId: string, name: string, slug: s
 }
 
 export async function listAdminProducts(storeId: string): Promise<AdminProduct[]> {
-  const [{ data, error }, { data: mediaRows }, { data: fileRows }] = await Promise.all([
+  const [{ data, error }, { data: mediaRows }, { data: fileRows }, { data: bundleRows }] = await Promise.all([
     supabase
       .from('products')
       .select(
@@ -99,6 +100,10 @@ export async function listAdminProducts(storeId: string): Promise<AdminProduct[]
       .eq('store_id', storeId)
       .eq('status', 'ready')
       .order('version', { ascending: false }),
+    supabase
+      .from('bundle_items')
+      .select('bundle_product_id, included_product_id')
+      .eq('store_id', storeId),
   ]);
 
   if (error) throw new Error(error.message);
@@ -108,6 +113,14 @@ export async function listAdminProducts(storeId: string): Promise<AdminProduct[]
     if (!previewMap.has(m.product_id as string)) {
       previewMap.set(m.product_id as string, m.storage_path as string);
     }
+  }
+
+  const bundleMap = new Map<string, string[]>();
+  for (const b of bundleRows ?? []) {
+    const bid = b.bundle_product_id as string;
+    const list = bundleMap.get(bid) ?? [];
+    list.push(b.included_product_id as string);
+    bundleMap.set(bid, list);
   }
 
   const mainFileMap = new Map<string, AdminProductFile>();
@@ -139,6 +152,7 @@ export async function listAdminProducts(storeId: string): Promise<AdminProduct[]
       preview_path: previewMap.get(id) ?? null,
       active_main_file: mainFileMap.get(id) ?? null,
       active_psd_file: psdFileMap.get(id) ?? null,
+      bundle_product_ids: bundleMap.get(id) ?? [],
     };
   });
 }
@@ -235,6 +249,33 @@ export async function createAdminBundle(input: {
   }
 
   return bundle;
+}
+
+export async function updateBundleIncludedProducts(
+  storeId: string,
+  bundleProductId: string,
+  includedProductIds: string[]
+): Promise<void> {
+  if (includedProductIds.length < 2) {
+    throw new Error('O Pack promocional deve conter pelo menos 2 artes digitais.');
+  }
+
+  const { error: delErr } = await supabase
+    .from('bundle_items')
+    .delete()
+    .eq('store_id', storeId)
+    .eq('bundle_product_id', bundleProductId);
+  if (delErr) throw new Error(delErr.message);
+
+  const { error: insErr } = await supabase.from('bundle_items').insert(
+    includedProductIds.map((pid) => ({
+      store_id: storeId,
+      bundle_product_id: bundleProductId,
+      included_product_id: pid,
+      quantity: 1,
+    }))
+  );
+  if (insErr) throw new Error(insErr.message);
 }
 
 export async function updateProductStatus(

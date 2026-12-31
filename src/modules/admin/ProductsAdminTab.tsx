@@ -6,6 +6,7 @@ import {
   deleteAdminProduct,
   removeProductFileByRole,
   updateAdminProduct,
+  updateBundleIncludedProducts,
   updateProductStatus,
   uploadCustomPreviewImage,
   uploadProductOriginalFile,
@@ -148,6 +149,7 @@ export function ProductsAdminTab({ storeId, products, categories, onRefresh }: P
     setComparePrice(p.compare_at_price !== null ? String(p.compare_at_price) : '');
     setDesc(p.description);
     setCategoryId(p.category_id ?? '');
+    setSelectedArtIds(p.bundle_product_ids ?? []);
     resetFilePickers();
     setError(null);
     setFeedback(null);
@@ -282,6 +284,9 @@ export function ProductsAdminTab({ storeId, products, categories, onRefresh }: P
         compare_at_price: comparePrice ? Number(comparePrice) : null,
         category_id: categoryId || null,
       });
+      if (editing.type === 'bundle') {
+        await updateBundleIncludedProducts(storeId, editing.id, selectedArtIds);
+      }
       setFeedback(`"${title}" atualizado com sucesso.`);
       await onRefresh();
     } catch (err) {
@@ -391,6 +396,94 @@ export function ProductsAdminTab({ storeId, products, categories, onRefresh }: P
     if (sum > 0) setComparePrice(sum.toFixed(2));
   }
 
+  function renderPackArtSelector() {
+    if (digitalArts.length < 2) {
+      return (
+        <div className="card" style={{ background: 'var(--color-surface-alt)', padding: '0.85rem' }}>
+          <p className="muted" style={{ margin: '0 0 0.5rem' }}>
+            Você precisa ter pelo menos <strong>2 artes digitais</strong> cadastradas nesta loja para selecionar e montar um Pack (atualmente: {digitalArts.length}).
+          </p>
+          <button type="button" className="btn btn-secondary" onClick={startNewArt}>
+            <PlusCircle size={15} />
+            Cadastrar uma arte agora
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+          gap: '0.55rem',
+          maxHeight: '280px',
+          overflowY: 'auto',
+          padding: '0.6rem',
+          border: '1px solid var(--color-border)',
+          borderRadius: 'var(--radius-sm)',
+          background: 'var(--color-surface-alt)',
+        }}
+      >
+        {digitalArts.map((art) => {
+          const checked = selectedArtIds.includes(art.id);
+          return (
+            <label
+              key={art.id}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.6rem',
+                padding: '0.5rem',
+                borderRadius: 'var(--radius-sm)',
+                cursor: 'pointer',
+                background: 'var(--color-surface)',
+                border: checked ? '2px solid var(--color-primary)' : '1px solid var(--color-border)',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={checked}
+                onChange={() => togglePackArt(art.id)}
+                style={{ width: '18px', height: '18px', minHeight: 'auto', flexShrink: 0 }}
+              />
+              <div
+                style={{
+                  width: '40px',
+                  height: '40px',
+                  borderRadius: 'var(--radius-sm)',
+                  overflow: 'hidden',
+                  background: 'var(--color-surface-alt)',
+                  flexShrink: 0,
+                  display: 'grid',
+                  placeItems: 'center',
+                }}
+              >
+                {art.preview_path ? (
+                  <img
+                    src={getPublicPreviewUrl(art.preview_path)}
+                    alt={art.title}
+                    style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                  />
+                ) : (
+                  <ImageIcon size={16} className="muted" />
+                )}
+              </div>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontWeight: 600, fontSize: '0.88rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {art.title}
+                </div>
+                <div className="muted" style={{ fontSize: '0.8rem' }}>
+                  R$ {art.price.toFixed(2)} {art.active_psd_file ? '• +PSD' : ''}
+                </div>
+              </div>
+            </label>
+          );
+        })}
+      </div>
+    );
+  }
+
   return (
     <div style={{ marginTop: '1.5rem' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -476,6 +569,13 @@ export function ProductsAdminTab({ storeId, products, categories, onRefresh }: P
                         <strong>R$ {p.price.toFixed(2)}</strong>
                       </div>
 
+                      {p.type === 'bundle' && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: '0.45rem' }}>
+                          <span className="badge" style={{ background: 'rgba(45, 36, 56, 0.1)' }}>
+                            {(p.bundle_product_ids?.length ?? 0)} arte(s) incluída(s) no pack
+                          </span>
+                        </div>
+                      )}
                       {p.type === 'digital_art' && (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: '0.45rem' }}>
                           {p.active_main_file ? (
@@ -723,7 +823,7 @@ export function ProductsAdminTab({ storeId, products, categories, onRefresh }: P
                 <input id="edit-art-compare" type="number" step="0.01" min="0" value={comparePrice} onChange={(e) => setComparePrice(e.target.value)} />
               </div>
             </div>
-            {editing.type === 'digital_art' && (
+            {editing.type === 'digital_art' ? (
               <div className="field">
                 <label htmlFor="edit-art-cat">Categoria</label>
                 <select id="edit-art-cat" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
@@ -732,6 +832,11 @@ export function ProductsAdminTab({ storeId, products, categories, onRefresh }: P
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
                 </select>
+              </div>
+            ) : (
+              <div className="field">
+                <label>Artes incluídas neste Pack ({selectedArtIds.length} selecionadas)</label>
+                {renderPackArtSelector()}
               </div>
             )}
             <div className="field">
@@ -868,24 +973,8 @@ export function ProductsAdminTab({ storeId, products, categories, onRefresh }: P
           </p>
 
           <div className="field">
-            <label>Selecione as artes incluídas no Pack ({selectedArtIds.length} selecionadas)</label>
-            {digitalArts.length < 2 ? (
-              <p className="muted">Cadastre pelo menos 2 artes digitais antes de criar um pack.</p>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', maxHeight: '220px', overflowY: 'auto', padding: '0.5rem', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)' }}>
-                {digitalArts.map((art) => (
-                  <label key={art.id} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={selectedArtIds.includes(art.id)}
-                      onChange={() => togglePackArt(art.id)}
-                      style={{ width: 'auto', minHeight: 'auto' }}
-                    />
-                    <span>{art.title} — R$ {art.price.toFixed(2)}</span>
-                  </label>
-                ))}
-              </div>
-            )}
+            <label>Selecione as artes incluídas no Pack ({selectedArtIds.length} selecionadas — mínimo 2)</label>
+            {renderPackArtSelector()}
           </div>
 
           <div className="field">

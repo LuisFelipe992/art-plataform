@@ -109,11 +109,11 @@ export function StoreAdminPanel({ store, onStoreUpdated }: StoreAdminPanelProps)
           ? { ...theme, logo_url: publicUrl }
           : { ...theme, hero: { ...theme.hero, banner_url: publicUrl } };
       setTheme(nextTheme);
-      await saveStoreThemeDraft(store.id, nextTheme);
+      await publishStoreTheme(store.id, nextTheme);
       setFeedback(
         kind === 'logo'
-          ? 'Logo enviada! Clique em "Publicar tema" para exibir na vitrine.'
-          : 'Banner enviado! Clique em "Publicar tema" para exibir na vitrine.'
+          ? 'Logotipo enviado e já publicado na vitrine!'
+          : 'Banner enviado e já publicado na vitrine!'
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao enviar imagem.');
@@ -226,10 +226,10 @@ export function StoreAdminPanel({ store, onStoreUpdated }: StoreAdminPanelProps)
           Analytics & Financeiro
         </button>
         <button type="button" role="tab" aria-selected={tab === 'theme'} className={`btn ${tab === 'theme' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setTab('theme')}>
-          Aparência
+          Logo & Aparência
         </button>
         <button type="button" role="tab" aria-selected={tab === 'settings'} className={`btn ${tab === 'settings' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setTab('settings')}>
-          Editar Loja
+          Dados da Loja
         </button>
       </div>
 
@@ -314,7 +314,12 @@ export function StoreAdminPanel({ store, onStoreUpdated }: StoreAdminPanelProps)
                     <button
                       type="button"
                       className="btn btn-secondary"
-                      onClick={() => setTheme({ ...theme, logo_url: undefined })}
+                      onClick={async () => {
+                        const nextTheme = { ...theme, logo_url: undefined };
+                        setTheme(nextTheme);
+                        await publishStoreTheme(store.id, nextTheme);
+                        setFeedback('Logo removida da vitrine!');
+                      }}
                     >
                       Remover logo
                     </button>
@@ -351,7 +356,12 @@ export function StoreAdminPanel({ store, onStoreUpdated }: StoreAdminPanelProps)
                     <button
                       type="button"
                       className="btn btn-secondary"
-                      onClick={() => setTheme({ ...theme, hero: { ...theme.hero, banner_url: undefined } })}
+                      onClick={async () => {
+                        const nextTheme = { ...theme, hero: { ...theme.hero, banner_url: undefined } };
+                        setTheme(nextTheme);
+                        await publishStoreTheme(store.id, nextTheme);
+                        setFeedback('Banner removido da vitrine!');
+                      }}
                     >
                       Remover banner
                     </button>
@@ -610,31 +620,43 @@ export function StoreAdminPanel({ store, onStoreUpdated }: StoreAdminPanelProps)
       )}
 
       {tab === 'settings' && (
-        <form className="form-stack" style={{ maxWidth: '520px', marginTop: '1.5rem' }} onSubmit={handleSaveStoreDetails}>
-          <h3>Dados da Loja</h3>
-          <div className="field">
-            <label htmlFor="edit-store-name">Nome da loja</label>
-            <input
-              id="edit-store-name"
-              required
-              minLength={2}
-              value={storeName}
-              onChange={(e) => setStoreName(e.target.value)}
-            />
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.5rem', marginTop: '1.5rem' }}>
+          <form className="form-stack" style={{ marginTop: 0 }} onSubmit={handleSaveStoreDetails}>
+            <h3>Dados da Loja</h3>
+            <div className="field">
+              <label htmlFor="edit-store-name">Nome da loja</label>
+              <input
+                id="edit-store-name"
+                required
+                minLength={2}
+                value={storeName}
+                onChange={(e) => setStoreName(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="edit-store-desc">Descrição</label>
+              <textarea
+                id="edit-store-desc"
+                rows={3}
+                value={storeDesc}
+                onChange={(e) => setStoreDesc(e.target.value)}
+              />
+            </div>
+            <button type="submit" className="btn btn-primary">
+              Salvar alterações da loja
+            </button>
+          </form>
+
+          <div className="card" style={{ background: 'var(--color-surface-alt)', alignSelf: 'start', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            <h3 style={{ margin: 0 }}>Logotipo, Banner e Cores</h3>
+            <p className="muted" style={{ margin: 0 }}>
+              Você pode enviar, trocar ou remover a logo da empresa, o banner do topo, fontes e paleta de cores a qualquer momento.
+            </p>
+            <button type="button" className="btn btn-secondary" onClick={() => setTab('theme')}>
+              Editar Logo & Aparência →
+            </button>
           </div>
-          <div className="field">
-            <label htmlFor="edit-store-desc">Descrição</label>
-            <textarea
-              id="edit-store-desc"
-              rows={3}
-              value={storeDesc}
-              onChange={(e) => setStoreDesc(e.target.value)}
-            />
-          </div>
-          <button type="submit" className="btn btn-primary">
-            Salvar alterações da loja
-          </button>
-        </form>
+        </div>
       )}
     </section>
   );
