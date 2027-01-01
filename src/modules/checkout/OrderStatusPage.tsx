@@ -32,6 +32,7 @@ interface GuestOrderResponse {
     currency: string;
     pix_qr_code?: string | null;
     pix_qr_code_base64?: string | null;
+    checkout_url?: string | null;
   }>;
   connections: Array<{
     id: string;
@@ -158,7 +159,8 @@ export function OrderStatusPage() {
           <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
             <span className="badge">Status: {data.order.status}</span>
             <strong>
-              Total: R$ {Number(data.order.total).toFixed(2)} (Pago: R$ {Number(data.order.paid_amount).toFixed(2)})
+              Total: {data.order.currency === 'USD' ? 'US$' : 'R$'} {Number(data.order.total).toFixed(2)} (Pago:{' '}
+              {data.order.currency === 'USD' ? 'US$' : 'R$'} {Number(data.order.paid_amount).toFixed(2)})
             </strong>
           </div>
 
@@ -224,6 +226,52 @@ export function OrderStatusPage() {
                     <>
                       <p style={{ margin: 0 }}><strong>PayPal — Titular:</strong> {activeConn.details?.holder_name}</p>
                       <p style={{ margin: 0 }}><strong>E-mail / Link PayPal:</strong> <code>{activeConn.details?.paypal_email}</code></p>
+                    </>
+                  )}
+                  {activeConn.provider === 'lemon_squeezy' && activePayment?.checkout_url && (
+                    <>
+                      <p style={{ margin: 0 }}>
+                        <strong>Checkout Internacional Seguro (Cartão, Apple Pay, Google Pay & PayPal):</strong> clique no botão abaixo para pagar em Dólar (US$). Assim que aprovado, o download libera automaticamente aqui!
+                      </p>
+                      <a
+                        href={activePayment.checkout_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-primary"
+                        style={{ alignSelf: 'flex-start', textDecoration: 'none' }}
+                      >
+                        Pagar US$ {Number(data.order.total).toFixed(2)} com Cartão / PayPal →
+                      </a>
+                    </>
+                  )}
+                  {activeConn.provider === 'wise_manual' && (
+                    <>
+                      <p style={{ margin: 0 }}><strong>Wise Internacional — Titular:</strong> {activeConn.details?.holder_name}</p>
+                      {activeConn.details?.wisetag && (
+                        <p style={{ margin: 0 }}>
+                          <strong>Wisetag / Link Wise:</strong>{' '}
+                          <code>{activeConn.details.wisetag}</code>{' '}
+                          {activeConn.details.wisetag.startsWith('http') ? (
+                            <a href={activeConn.details.wisetag} target="_blank" rel="noopener noreferrer">
+                              Abrir link Wise →
+                            </a>
+                          ) : (
+                            <a
+                              href={`https://wise.com/pay/me/${activeConn.details.wisetag.replace(/^@/, '')}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              Abrir wise.com/pay/me →
+                            </a>
+                          )}
+                        </p>
+                      )}
+                      {activeConn.details?.wise_email && (
+                        <p style={{ margin: 0 }}><strong>E-mail Wise:</strong> <code>{activeConn.details.wise_email}</code></p>
+                      )}
+                      {activeConn.details?.wise_bank_details && (
+                        <p style={{ margin: 0 }}><strong>Dados USD / IBAN:</strong> {activeConn.details.wise_bank_details}</p>
+                      )}
                     </>
                   )}
                   <p className="muted" style={{ marginTop: '0.5rem', marginBottom: 0 }}>

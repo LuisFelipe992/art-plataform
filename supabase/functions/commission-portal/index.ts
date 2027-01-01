@@ -314,6 +314,105 @@ Deno.serve(async (req) => {
               pix_qr_code: txData.qr_code ?? null,
               pix_qr_code_base64: txData.qr_code_base64 ?? null,
             });
+          } else if (activeConn.provider === 'lemon_squeezy') {
+            const { data: secretRow } = await admin
+              .from('payment_connection_secrets')
+              .select('credential_secret_reference')
+              .eq('connection_id', activeConn.id)
+              .maybeSingle();
+            const apiKey = secretRow?.credential_secret_reference;
+            const details = (activeConn.details ?? {}) as Record<string, string>;
+            if (!apiKey || !details.ls_store_id || !details.ls_variant_id) {
+              return jsonResp({ error: 'Configuração da Lemon Squeezy incompleta na loja.' }, 400);
+            }
+
+            const usdRate = Number(details.usd_rate ?? 5.7) || 5.7;
+            const usdTotal = Math.max(1, Number((Number(orderObj.total) / usdRate).toFixed(2)));
+            await admin
+              .from('orders')
+              .update({ currency: 'USD', subtotal: usdTotal, total: usdTotal })
+              .eq('id', orderObj.id);
+
+            const { data: payRow, error: payInsErr } = await admin
+              .from('payments')
+              .insert({
+                store_id: commReq.store_id,
+                order_id: orderObj.id,
+                payment_connection_id: activeConn.id,
+                provider: 'lemon_squeezy',
+                status: 'created',
+                amount: usdTotal,
+                currency: 'USD',
+                payment_method: 'card',
+                idempotency_key: `com_${orderId}`,
+              })
+              .select('id')
+              .single();
+
+            if (payInsErr || !payRow) throw new Error(payInsErr?.message ?? 'Erro ao criar pagamento USD.');
+
+            const returnUrl = typeof payload.redirectUrl === 'string' ? payload.redirectUrl : undefined;
+            const lsRes = await fetch('https://api.lemonsqueezy.com/v1/checkouts', {
+              method: 'POST',
+              headers: {
+                Accept: 'application/vnd.api+json',
+                'Content-Type': 'application/vnd.api+json',
+                Authorization: `Bearer ${apiKey}`,
+              },
+              body: JSON.stringify({
+                data: {
+                  type: 'checkouts',
+                  attributes: {
+                    custom_price: Math.max(100, Math.round(usdTotal * 100)),
+                    product_options: {
+                      name: `Commission ${orderObj.order_number}`,
+                      description: `Custom digital art commission ${orderObj.order_number}`,
+                      ...(returnUrl ? { redirect_url: returnUrl } : {}),
+                    },
+                    checkout_data: {
+                      email: customer?.email_normalized ?? 'cliente@example.com',
+                      name: customer?.name ?? 'Cliente',
+                      custom: {
+                        internal_order_id: orderObj.id,
+                        internal_payment_id: payRow.id,
+                        store_id: commReq.store_id,
+                      },
+                    },
+                  },
+                  relationships: {
+                    store: { data: { type: 'stores', id: String(details.ls_store_id) } },
+                    variant: { data: { type: 'variants', id: String(details.ls_variant_id) } },
+                  },
+                },
+              }),
+            });
+
+            const lsData = await lsRes.json();
+            const checkoutUrl = lsData?.data?.attributes?.url ?? null;
+            if (!lsRes.ok || !checkoutUrl) {
+              return jsonResp({ error: lsData?.errors?.[0]?.detail ?? 'Erro ao gerar checkout na Lemon Squeezy.' }, 400);
+            }
+            await admin.from('payments').update({ status: 'pending', checkout_url: checkoutUrl }).eq('id', payRow.id);
+          } else if (activeConn.provider === 'wise_manual') {
+            const details = (activeConn.details ?? {}) as Record<string, string>;
+            const usdRate = Number(details.usd_rate ?? 5.7) || 5.7;
+            const usdTotal = Math.max(1, Number((Number(orderObj.total) / usdRate).toFixed(2)));
+            await admin
+              .from('orders')
+              .update({ currency: 'USD', subtotal: usdTotal, total: usdTotal })
+              .eq('id', orderObj.id);
+            await admin.from('payments').insert({
+              store_id: commReq.store_id,
+              order_id: orderObj.id,
+              payment_connection_id: activeConn.id,
+              provider: 'wise_manual',
+              provider_payment_id: `manual_${orderObj.id.replace(/-/g, '').slice(0, 16)}`,
+              status: 'pending',
+              amount: usdTotal,
+              currency: 'USD',
+              payment_method: 'other',
+              idempotency_key: `com_${orderId}`,
+            });
           } else {
             await admin.from('payments').insert({
               store_id: commReq.store_id,
@@ -442,7 +541,7 @@ Deno.serve(async (req) => {
     if (orderItem?.order_id) {
       const [{ data: ordData }, { data: payData }] = await Promise.all([
         admin.from('orders').select('id, order_number, status, total, paid_amount, currency').eq('id', orderItem.order_id).maybeSingle(),
-        admin.from('payments').select('id, payment_connection_id, provider, provider_payment_id, status, amount, currency, pix_qr_code, pix_qr_code_base64').eq('order_id', orderItem.order_id),
+        admin.from('payments').select('id, payment_connection_id, provider, provider_payment_id, status, amount, currency, pix_qr_code, pix_qr_code_base64, checkout_url').eq('order_id', orderItem.order_id),
       ]);
       order = ordData as Record<string, unknown> | null;
       payments = (payData ?? []) as Array<Record<string, unknown>>;
@@ -473,8 +572,8 @@ Deno.serve(async (req) => {
                   p_target_status: 'paid',
                   p_amount: Number(mpPay.transaction_amount ?? order.total),
                   p_currency: 'BRL',
-                  p_payload: mpPay,
-                  p_idempotency_key: `mp_${mpPay.id}_paid`,
+                  p_payload_redacted: { id: mpPay.id, status: mpPay.status, source: 'commission_poll' },
+                  p_worker_id: 'commission-poll',
                 });
                 // Recarrega request & order atualizados pelo trigger
                 const [{ data: ordUpdated }, { data: reqUpdated }] = await Promise.all([

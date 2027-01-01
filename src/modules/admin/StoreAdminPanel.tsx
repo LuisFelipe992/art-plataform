@@ -269,7 +269,7 @@ export function StoreAdminPanel({ store, onStoreUpdated }: StoreAdminPanelProps)
       )}
 
       {tab === 'orders' && <OrdersAdminTab storeId={store.id} />}
-      {tab === 'payments' && <PaymentSettingsAdminTab storeId={store.id} />}
+      {tab === 'payments' && <PaymentSettingsAdminTab storeId={store.id} storeSlug={store.slug} />}
       {tab === 'commissions' && <CommissionAdminTab storeId={store.id} />}
       {tab === 'analytics' && (
         <AnalyticsAdminTab storeId={store.id} storeName={store.name} storeSlug={store.slug} />

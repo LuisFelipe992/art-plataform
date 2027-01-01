@@ -15,10 +15,12 @@ import {
 } from './commissionService';
 
 const PROVIDER_NAMES: Record<string, string> = {
-  mercado_pago: 'Pix Instantâneo (Mercado Pago)',
-  pix_manual: 'Pix (Chave do Lojista)',
-  bank_transfer: 'Transferência Bancária',
+  mercado_pago: 'Pix Instantâneo (Mercado Pago • R$)',
+  pix_manual: 'Pix (Chave do Lojista • R$)',
+  bank_transfer: 'Transferência Bancária (R$)',
   paypal: 'PayPal',
+  lemon_squeezy: 'Cartão Internacional / Apple Pay / PayPal (US$)',
+  wise_manual: 'Wise Direto / Transferência Internacional (US$)',
 };
 
 export function CommissionDetailPage() {
@@ -98,7 +100,13 @@ export function CommissionDetailPage() {
     setFeedback(null);
     setBusy(true);
     try {
-      await acceptGuestCommissionQuote(requestId, guestToken, quoteId, selectedConnId || undefined);
+      await acceptGuestCommissionQuote(
+        requestId,
+        guestToken,
+        quoteId,
+        selectedConnId || undefined,
+        window.location.href
+      );
       setFeedback('Orçamento aceito! Realize o pagamento abaixo para iniciar a produção.');
       await loadPortal(false);
     } catch (err) {
@@ -274,10 +282,29 @@ export function CommissionDetailPage() {
             <section className="card" style={{ background: 'var(--color-surface-alt)' }}>
               <h2 style={{ marginTop: 0 }}>Pagamento da Encomenda ({data.order.order_number})</h2>
               <p style={{ fontSize: '1.35rem', fontWeight: 700, margin: '0.25rem 0 0.75rem' }}>
-                Valor: R$ {Number(data.order.total).toFixed(2)}
+                Valor: {data.order.currency === 'USD' ? 'US$' : 'R$'} {Number(data.order.total).toFixed(2)}
               </p>
 
-              {activePayment?.provider === 'mercado_pago' && activePayment.pix_qr_code ? (
+              {activePayment?.provider === 'lemon_squeezy' && activePayment.checkout_url ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', alignItems: 'flex-start' }}>
+                  <p style={{ margin: 0 }}>
+                    <strong>Checkout Internacional Seguro (Cartão, Apple Pay & PayPal):</strong> pague em Dólar (US$). A produção inicia automaticamente após confirmação!
+                  </p>
+                  <a
+                    href={activePayment.checkout_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-primary"
+                    style={{ textDecoration: 'none' }}
+                  >
+                    Pagar US$ {Number(data.order.total).toFixed(2)} via Lemon Squeezy →
+                  </a>
+                  <button type="button" className="btn btn-secondary" onClick={() => void loadPortal(false)}>
+                    <RefreshCw size={15} />
+                    Já paguei — atualizar status
+                  </button>
+                </div>
+              ) : activePayment?.provider === 'mercado_pago' && activePayment.pix_qr_code ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', alignItems: 'flex-start' }}>
                   {activePayment.pix_qr_code_base64 && (
                     <img
@@ -333,6 +360,17 @@ export function CommissionDetailPage() {
                   )}
                   {activeConn.details?.paypal_email && (
                     <p className="muted" style={{ margin: 0 }}>PayPal: {activeConn.details.paypal_email}</p>
+                  )}
+                  {activeConn.details?.wisetag && (
+                    <p style={{ margin: 0 }}>
+                      Wisetag: <code>{activeConn.details.wisetag}</code>
+                    </p>
+                  )}
+                  {activeConn.details?.wise_email && (
+                    <p className="muted" style={{ margin: 0 }}>E-mail Wise: {activeConn.details.wise_email}</p>
+                  )}
+                  {activeConn.details?.wise_bank_details && (
+                    <p className="muted" style={{ margin: 0 }}>Dados USD / IBAN: {activeConn.details.wise_bank_details}</p>
                   )}
                   <p className="muted" style={{ marginTop: '0.4rem', fontSize: '0.88rem' }}>
                     Após transferir, envie uma mensagem no chat ou aguarde o lojista confirmar o recebimento para iniciar a produção.

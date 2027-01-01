@@ -18,10 +18,12 @@ interface PublicPaymentMethod {
 }
 
 const LABELS: Record<string, string> = {
-  mercado_pago: 'Pix Instantâneo (Mercado Pago)',
-  pix_manual: 'Pix',
-  bank_transfer: 'Transferência Bancária',
+  mercado_pago: 'Pix Instantâneo (Mercado Pago • R$)',
+  pix_manual: 'Pix (Chave do Lojista • R$)',
+  bank_transfer: 'Transferência Bancária (R$)',
   paypal: 'PayPal',
+  lemon_squeezy: 'Cartão Internacional / Apple Pay / PayPal (US$)',
+  wise_manual: 'Wise Direto / Transferência Internacional (US$)',
 };
 
 export function CheckoutPage() {
@@ -36,6 +38,11 @@ export function CheckoutPage() {
   const [error, setError] = useState<string | null>(null);
 
   const subtotal = items.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0);
+  const selectedMethod = methods.find((m) => m.id === selectedMethodId) ?? null;
+  const isUsdSelected =
+    selectedMethod?.provider === 'lemon_squeezy' || selectedMethod?.provider === 'wise_manual';
+  const usdRate = Number(selectedMethod?.details?.usd_rate ?? 5.7) || 5.7;
+  const estimatedUsd = Math.max(1, subtotal / usdRate);
 
   useEffect(() => {
     supabase
@@ -43,7 +50,7 @@ export function CheckoutPage() {
       .select('id, provider, external_account_reference, details')
       .eq('store_id', store.id)
       .eq('status', 'active')
-      .in('provider', ['mercado_pago', 'pix_manual', 'bank_transfer', 'paypal'])
+      .in('provider', ['mercado_pago', 'pix_manual', 'bank_transfer', 'paypal', 'lemon_squeezy', 'wise_manual'])
       .then(({ data }) => {
         const list = (data ?? []) as PublicPaymentMethod[];
         setMethods(list);
@@ -68,6 +75,7 @@ export function CheckoutPage() {
           customerName: name,
           customerEmail: email,
           paymentConnectionId: selectedMethodId || undefined,
+          redirectBaseUrl: `${window.location.origin}/loja/${store.slug}/pedido`,
         },
       });
 
@@ -143,6 +151,11 @@ export function CheckoutPage() {
             </ul>
             <p style={{ marginTop: '1rem', fontSize: '1.125rem' }}>
               <strong>Subtotal estimado: R$ {subtotal.toFixed(2)}</strong>
+              {isUsdSelected && (
+                <span className="muted" style={{ display: 'block', fontSize: '0.9rem' }}>
+                  Pagamento internacional calculado em USD no servidor (~US$ {estimatedUsd.toFixed(2)} ou preço fixo em USD do item).
+                </span>
+              )}
             </p>
           </div>
 

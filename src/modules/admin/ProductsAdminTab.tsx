@@ -42,6 +42,7 @@ export function ProductsAdminTab({ storeId, products, categories, watermark, onO
   const [title, setTitle] = useState('');
   const [slug, setSlug] = useState('');
   const [price, setPrice] = useState('49.90');
+  const [priceUsd, setPriceUsd] = useState('');
   const [comparePrice, setComparePrice] = useState('');
   const [desc, setDesc] = useState('');
   const [categoryId, setCategoryId] = useState('');
@@ -120,6 +121,7 @@ export function ProductsAdminTab({ storeId, products, categories, watermark, onO
     setTitle('');
     setSlug('');
     setPrice('49.90');
+    setPriceUsd('');
     setComparePrice('');
     setDesc('');
     setCategoryId('');
@@ -134,6 +136,7 @@ export function ProductsAdminTab({ storeId, products, categories, watermark, onO
     setTitle('');
     setSlug('');
     setPrice('79.90');
+    setPriceUsd('');
     setComparePrice('');
     setDesc('');
     setSelectedArtIds([]);
@@ -149,6 +152,7 @@ export function ProductsAdminTab({ storeId, products, categories, watermark, onO
     setTitle(p.title);
     setSlug(p.slug);
     setPrice(String(p.price));
+    setPriceUsd(p.price_usd !== null && p.price_usd !== undefined ? String(p.price_usd) : '');
     setComparePrice(p.compare_at_price !== null ? String(p.compare_at_price) : '');
     setDesc(p.description);
     setCategoryId(p.category_id ?? '');
@@ -190,6 +194,7 @@ export function ProductsAdminTab({ storeId, products, categories, watermark, onO
         slug,
         description: desc,
         price: Number(price),
+        price_usd: priceUsd ? Number(priceUsd) : null,
         compare_at_price: comparePrice ? Number(comparePrice) : null,
       });
 
@@ -250,6 +255,7 @@ export function ProductsAdminTab({ storeId, products, categories, watermark, onO
         slug,
         description: desc,
         price: Number(price),
+        price_usd: priceUsd ? Number(priceUsd) : null,
         compare_at_price: comparePrice ? Number(comparePrice) : null,
         includedProductIds: selectedArtIds,
       });
@@ -285,6 +291,7 @@ export function ProductsAdminTab({ storeId, products, categories, watermark, onO
         title,
         description: desc,
         price: Number(price),
+        price_usd: priceUsd ? Number(priceUsd) : null,
         compare_at_price: comparePrice ? Number(comparePrice) : null,
         category_id: categoryId || null,
       });
@@ -578,6 +585,9 @@ export function ProductsAdminTab({ storeId, products, categories, watermark, onO
                           </span>
                         )}
                         <strong>R$ {p.price.toFixed(2)}</strong>
+                        {p.price_usd !== null && p.price_usd > 0 && (
+                          <span style={{ marginLeft: '0.45rem' }}>• US$ {p.price_usd.toFixed(2)}</span>
+                        )}
                       </div>
 
                       {p.type === 'bundle' && (
@@ -678,6 +688,18 @@ export function ProductsAdminTab({ storeId, products, categories, watermark, onO
                 required
                 value={price}
                 onChange={(e) => setPrice(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="art-price-usd">Preço em Dólar (US$ — opcional)</label>
+              <input
+                id="art-price-usd"
+                type="number"
+                step="0.01"
+                min="0"
+                value={priceUsd}
+                onChange={(e) => setPriceUsd(e.target.value)}
+                placeholder="Auto pela cotação se vazio"
               />
             </div>
             <div className="field">
@@ -824,10 +846,14 @@ export function ProductsAdminTab({ storeId, products, categories, watermark, onO
               <label htmlFor="edit-art-title">Título</label>
               <input id="edit-art-title" required minLength={2} value={title} onChange={(e) => setTitle(e.target.value)} />
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.75rem' }}>
               <div className="field">
                 <label htmlFor="edit-art-price">Preço de venda (R$)</label>
                 <input id="edit-art-price" type="number" step="0.01" min="0" required value={price} onChange={(e) => setPrice(e.target.value)} />
+              </div>
+              <div className="field">
+                <label htmlFor="edit-art-price-usd">Preço em US$ (opcional)</label>
+                <input id="edit-art-price-usd" type="number" step="0.01" min="0" value={priceUsd} onChange={(e) => setPriceUsd(e.target.value)} placeholder="Auto" />
               </div>
               <div className="field">
                 <label htmlFor="edit-art-compare">Preço "De:" (opcional)</label>
@@ -1012,7 +1038,7 @@ export function ProductsAdminTab({ storeId, products, categories, watermark, onO
               onChange={(e) => setSlug(e.target.value.toLowerCase())}
             />
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.75rem' }}>
             <div className="field">
               <label htmlFor="pack-price">Preço promocional do Pack (R$)</label>
               <input
@@ -1023,6 +1049,18 @@ export function ProductsAdminTab({ storeId, products, categories, watermark, onO
                 required
                 value={price}
                 onChange={(e) => setPrice(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="pack-price-usd">Preço em US$ (opcional)</label>
+              <input
+                id="pack-price-usd"
+                type="number"
+                step="0.01"
+                min="0"
+                value={priceUsd}
+                onChange={(e) => setPriceUsd(e.target.value)}
+                placeholder="Auto"
               />
             </div>
             <div className="field">

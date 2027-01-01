@@ -21,12 +21,13 @@ Deno.serve(async (req) => {
     const admin = createClient(supabaseUrl, serviceKey);
 
     const body = await req.json();
-    const { storeId, items, customerEmail, customerName, paymentConnectionId } = body as {
+    const { storeId, items, customerEmail, customerName, paymentConnectionId, redirectBaseUrl } = body as {
       storeId: string;
       items: Array<{ productId: string; quantity: number }>;
       customerEmail: string;
       customerName: string;
       paymentConnectionId?: string;
+      redirectBaseUrl?: string;
     };
 
     if (!storeId || !Array.isArray(items) || items.length === 0 || !customerEmail || !customerName) {
@@ -39,10 +40,28 @@ Deno.serve(async (req) => {
     const emailNormalized = customerEmail.trim().toLowerCase();
     const productIds = items.map((i) => i.productId);
 
+    // Seleciona a conexão de pagamento ANTES para definir a moeda (BRL ou USD)
+    let connQuery = admin
+      .from('payment_connections')
+      .select('id, provider, details')
+      .eq('store_id', storeId)
+      .eq('status', 'active')
+      .neq('provider', 'sandbox');
+
+    if (paymentConnectionId) {
+      connQuery = connQuery.eq('id', paymentConnectionId);
+    }
+    const { data: activeConn } = await connQuery.limit(1).maybeSingle();
+
+    const isUsdOrder =
+      activeConn?.provider === 'lemon_squeezy' || activeConn?.provider === 'wise_manual';
+    const orderCurrency = isUsdOrder ? 'USD' : 'BRL';
+    const usdRate = Number((activeConn?.details as Record<string, string> | null)?.usd_rate ?? 5.7) || 5.7;
+
     // Recalcula preços exclusivamente no servidor a partir de produtos publicados da loja
     const { data: products, error: prodErr } = await admin
       .from('products')
-      .select('id, store_id, type, title, description, price, currency, license_terms_version, status')
+      .select('id, store_id, type, title, description, price, price_usd, currency, license_terms_version, status')
       .eq('store_id', storeId)
       .eq('status', 'published')
       .in('id', productIds);
@@ -66,7 +85,11 @@ Deno.serve(async (req) => {
     for (const item of items) {
       const prod = productMap.get(item.productId)!;
       const qty = Math.max(1, Math.floor(item.quantity));
-      const unitPrice = Number(prod.price);
+      const unitPrice = isUsdOrder
+        ? prod.price_usd !== null && Number(prod.price_usd) > 0
+          ? Number(prod.price_usd)
+          : Math.max(1, Number((Number(prod.price) / usdRate).toFixed(2)))
+        : Number(prod.price);
       const lineTotal = Number((unitPrice * qty).toFixed(2));
       subtotal = Number((subtotal + lineTotal).toFixed(2));
 
@@ -126,7 +149,7 @@ Deno.serve(async (req) => {
         order_number: orderNumber,
         order_type: 'digital_product',
         status: 'pending_payment',
-        currency: 'BRL',
+        currency: orderCurrency,
         subtotal,
         total: subtotal,
         guest_access_token_hash: tokenHash,
@@ -146,19 +169,7 @@ Deno.serve(async (req) => {
     );
     if (itemsErr) throw new Error(itemsErr.message);
 
-    // Se houver conexão de pagamento ativa (excluindo sandbox), cria o registro de pagamento pendente
-    let connQuery = admin
-      .from('payment_connections')
-      .select('id, provider, details')
-      .eq('store_id', storeId)
-      .eq('status', 'active')
-      .neq('provider', 'sandbox');
-
-    if (paymentConnectionId) {
-      connQuery = connQuery.eq('id', paymentConnectionId);
-    }
-
-    const { data: activeConn } = await connQuery.limit(1).maybeSingle();
+    let checkoutUrl: string | null = null;
 
     if (activeConn) {
       if (activeConn.provider === 'mercado_pago') {
@@ -214,6 +225,87 @@ Deno.serve(async (req) => {
           pix_qr_code: txData.qr_code ?? null,
           pix_qr_code_base64: txData.qr_code_base64 ?? null,
         });
+      } else if (activeConn.provider === 'lemon_squeezy') {
+        const { data: secretRow } = await admin
+          .from('payment_connection_secrets')
+          .select('credential_secret_reference')
+          .eq('connection_id', activeConn.id)
+          .maybeSingle();
+
+        const apiKey = secretRow?.credential_secret_reference;
+        const details = (activeConn.details ?? {}) as Record<string, string>;
+        if (!apiKey || !details.ls_store_id || !details.ls_variant_id) {
+          throw new Error('Configuração da Lemon Squeezy incompleta nesta loja.');
+        }
+
+        const { data: payRow, error: payInsErr } = await admin
+          .from('payments')
+          .insert({
+            store_id: storeId,
+            order_id: order.id,
+            payment_connection_id: activeConn.id,
+            provider: 'lemon_squeezy',
+            status: 'created',
+            amount: order.total,
+            currency: 'USD',
+            payment_method: 'card',
+            idempotency_key: `chk_${order.id}`,
+          })
+          .select('id')
+          .single();
+
+        if (payInsErr || !payRow) throw new Error(payInsErr?.message ?? 'Erro ao preparar pagamento.');
+
+        const summaryTitle = orderItemsPayload.map((o) => `${o.quantity}x ${o.title_snapshot}`).join(', ').slice(0, 140);
+        const returnUrl = redirectBaseUrl
+          ? `${redirectBaseUrl}/${order.id}?token=${encodeURIComponent(rawGuestToken)}`
+          : undefined;
+
+        const lsRes = await fetch('https://api.lemonsqueezy.com/v1/checkouts', {
+          method: 'POST',
+          headers: {
+            Accept: 'application/vnd.api+json',
+            'Content-Type': 'application/vnd.api+json',
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({
+            data: {
+              type: 'checkouts',
+              attributes: {
+                custom_price: Math.max(100, Math.round(Number(order.total) * 100)),
+                product_options: {
+                  name: summaryTitle || `Order ${order.order_number}`,
+                  description: `Digital download order ${order.order_number}`,
+                  ...(returnUrl ? { redirect_url: returnUrl } : {}),
+                },
+                checkout_data: {
+                  email: emailNormalized,
+                  name: customerName.trim(),
+                  custom: {
+                    internal_order_id: order.id,
+                    internal_payment_id: payRow.id,
+                    store_id: storeId,
+                  },
+                },
+              },
+              relationships: {
+                store: { data: { type: 'stores', id: String(details.ls_store_id) } },
+                variant: { data: { type: 'variants', id: String(details.ls_variant_id) } },
+              },
+            },
+          }),
+        });
+
+        const lsData = await lsRes.json();
+        checkoutUrl = lsData?.data?.attributes?.url ?? null;
+        if (!lsRes.ok || !checkoutUrl) {
+          throw new Error(lsData?.errors?.[0]?.detail ?? 'Erro ao criar link de pagamento na Lemon Squeezy.');
+        }
+
+        await admin
+          .from('payments')
+          .update({ status: 'pending', checkout_url: checkoutUrl })
+          .eq('id', payRow.id);
       } else {
         const method = activeConn.provider === 'pix_manual' ? 'pix' : 'other';
         await admin.from('payments').insert({
@@ -236,7 +328,9 @@ Deno.serve(async (req) => {
         orderId: order.id,
         orderNumber: order.order_number,
         total: order.total,
+        currency: order.currency,
         guestAccessToken: rawGuestToken,
+        checkoutUrl,
       }),
       { status: 201, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );

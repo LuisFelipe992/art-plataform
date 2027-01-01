@@ -38,6 +38,7 @@ export interface AdminProduct {
   description: string;
   status: 'draft' | 'processing' | 'published' | 'archived';
   price: number;
+  price_usd: number | null;
   compare_at_price: number | null;
   currency: string;
   license_terms_version: string;
@@ -60,6 +61,7 @@ export const createProductSchema = z.object({
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug inválido.'),
   description: z.string().trim().max(4000).default(''),
   price: z.number().min(0),
+  price_usd: z.number().min(0).nullable().optional(),
   compare_at_price: z.number().min(0).nullable().optional(),
 });
 
@@ -88,7 +90,7 @@ export async function listAdminProducts(storeId: string): Promise<AdminProduct[]
     supabase
       .from('products')
       .select(
-        'id, store_id, category_id, type, title, slug, description, status, price, compare_at_price, currency, license_terms_version, published_at'
+        'id, store_id, category_id, type, title, slug, description, status, price, price_usd, compare_at_price, currency, license_terms_version, published_at'
       )
       .eq('store_id', storeId)
       .order('created_at', { ascending: false }),
@@ -152,6 +154,7 @@ export async function listAdminProducts(storeId: string): Promise<AdminProduct[]
     return {
       ...(p as AdminProduct),
       price: Number(p.price),
+      price_usd: p.price_usd !== null && p.price_usd !== undefined ? Number(p.price_usd) : null,
       compare_at_price: p.compare_at_price !== null ? Number(p.compare_at_price) : null,
       preview_path: previewMap.get(id) ?? null,
       active_main_file: mainFileMap.get(id) ?? null,
@@ -173,6 +176,7 @@ export async function createAdminProduct(input: z.infer<typeof createProductSche
       slug: parsed.slug,
       description: parsed.description,
       price: parsed.price,
+      price_usd: parsed.price_usd && parsed.price_usd > 0 ? parsed.price_usd : null,
       compare_at_price:
         parsed.compare_at_price && parsed.compare_at_price > parsed.price ? parsed.compare_at_price : null,
       status: 'draft',
@@ -195,6 +199,7 @@ export async function updateAdminProduct(
     title: string;
     description: string;
     price: number;
+    price_usd?: number | null;
     compare_at_price: number | null;
     category_id: string | null;
   }
@@ -205,6 +210,7 @@ export async function updateAdminProduct(
       title: input.title.trim(),
       description: input.description.trim(),
       price: input.price,
+      price_usd: input.price_usd && input.price_usd > 0 ? input.price_usd : null,
       compare_at_price:
         input.compare_at_price && input.compare_at_price > input.price ? input.compare_at_price : null,
       category_id: input.category_id || null,
@@ -220,6 +226,7 @@ export async function createAdminBundle(input: {
   slug: string;
   description: string;
   price: number;
+  price_usd?: number | null;
   compare_at_price: number | null;
   includedProductIds: string[];
 }): Promise<AdminProduct> {
@@ -234,6 +241,7 @@ export async function createAdminBundle(input: {
     slug: input.slug,
     description: input.description,
     price: input.price,
+    price_usd: input.price_usd ?? null,
     compare_at_price: input.compare_at_price,
     category_id: null,
   });

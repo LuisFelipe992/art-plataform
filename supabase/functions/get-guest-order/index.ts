@@ -69,7 +69,7 @@ Deno.serve(async (req) => {
 
     const { data: payments } = await admin
       .from('payments')
-      .select('id, payment_connection_id, provider, provider_payment_id, status, amount, currency, pix_qr_code, pix_qr_code_base64')
+      .select('id, payment_connection_id, provider, provider_payment_id, status, amount, currency, pix_qr_code, pix_qr_code_base64, checkout_url')
       .eq('order_id', order.id);
 
     // Conciliação server-to-server automática para Mercado Pago se ainda estiver pending

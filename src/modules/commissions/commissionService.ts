@@ -475,6 +475,7 @@ export interface GuestCommissionPortalData {
     currency: string;
     pix_qr_code?: string | null;
     pix_qr_code_base64?: string | null;
+    checkout_url?: string | null;
   }>;
   connections: Array<{
     id: string;
@@ -505,7 +506,8 @@ export async function acceptGuestCommissionQuote(
   requestId: string,
   guestAccessToken: string,
   quoteId: string,
-  paymentConnectionId?: string
+  paymentConnectionId?: string,
+  redirectUrl?: string
 ) {
   return invokePortal<{ status: string; orderId: string }>({
     action: 'accept_quote',
@@ -513,6 +515,7 @@ export async function acceptGuestCommissionQuote(
     guestAccessToken,
     quoteId,
     paymentConnectionId,
+    redirectUrl,
   });
 }
 
