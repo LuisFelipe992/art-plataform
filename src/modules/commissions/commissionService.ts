@@ -485,7 +485,7 @@ export interface GuestCommissionPortalData {
   }>;
 }
 
-export async function fetchGuestCommissionDetail(requestId: string, guestAccessToken: string) {
+export async function fetchGuestCommissionDetail(requestId: string, guestAccessToken?: string) {
   return invokePortal<GuestCommissionPortalData>({
     action: 'get_request',
     requestId,
@@ -493,7 +493,7 @@ export async function fetchGuestCommissionDetail(requestId: string, guestAccessT
   });
 }
 
-export async function sendGuestCommissionMessage(requestId: string, guestAccessToken: string, body: string) {
+export async function sendGuestCommissionMessage(requestId: string, guestAccessToken: string | undefined, body: string) {
   return invokePortal<{ message: CommissionMessageRecord }>({
     action: 'send_message',
     requestId,
@@ -504,7 +504,7 @@ export async function sendGuestCommissionMessage(requestId: string, guestAccessT
 
 export async function acceptGuestCommissionQuote(
   requestId: string,
-  guestAccessToken: string,
+  guestAccessToken: string | undefined,
   quoteId: string,
   paymentConnectionId?: string,
   redirectUrl?: string
@@ -521,7 +521,7 @@ export async function acceptGuestCommissionQuote(
 
 export async function requestGuestCommissionRevision(
   requestId: string,
-  guestAccessToken: string,
+  guestAccessToken: string | undefined,
   description: string
 ) {
   return invokePortal<{ status: string; revisionNumber: number }>({
@@ -532,12 +532,41 @@ export async function requestGuestCommissionRevision(
   });
 }
 
-export async function approveGuestCommissionDelivery(requestId: string, guestAccessToken: string) {
+export async function approveGuestCommissionDelivery(requestId: string, guestAccessToken?: string) {
   return invokePortal<{ status: string }>({
     action: 'approve_delivery',
     requestId,
     guestAccessToken,
   });
+}
+
+export interface RecoveredCustomerActivity {
+  email: string;
+  orders: Array<{
+    id: string;
+    order_number: string;
+    order_type: string;
+    status: string;
+    total: number;
+    currency: string;
+    created_at: string;
+  }>;
+  commissions: Array<{
+    id: string;
+    status: string;
+    serviceTitle: string;
+    created_at: string;
+  }>;
+}
+
+export async function recoverAuthenticatedCustomerActivity(storeId: string): Promise<RecoveredCustomerActivity> {
+  const { data, error } = await supabase.functions.invoke('recover-customer-access', {
+    body: { storeId },
+  });
+  if (error || data?.error) {
+    throw new Error(data?.error ?? error?.message ?? 'Erro ao carregar pedidos por e-mail.');
+  }
+  return data as RecoveredCustomerActivity;
 }
 
 // --- Histórico local de encomendas do navegador ---

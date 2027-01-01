@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/modules/auth/AuthContext';
 import type { PublicStoreBundle } from '@/modules/storefront/storefrontService';
 import { saveRecentOrder } from './recentOrdersStore';
 
@@ -44,6 +45,7 @@ interface GuestOrderResponse {
 
 export function OrderStatusPage() {
   const { store } = useOutletContext<PublicStoreBundle>();
+  const { user, loading: authLoading } = useAuth();
   const { orderId } = useParams<{ orderId: string }>();
   const [searchParams] = useSearchParams();
   const guestToken = searchParams.get('token') ?? '';
@@ -62,11 +64,11 @@ export function OrderStatusPage() {
   }
 
   async function loadOrder(showSpinner = false) {
-    if (!orderId || !guestToken) return;
+    if (!orderId || (!guestToken && !user)) return;
     if (showSpinner) setLoading(true);
     setError(null);
     const { data: res, error: fnErr } = await supabase.functions.invoke('get-guest-order', {
-      body: { orderId, guestAccessToken: guestToken },
+      body: { orderId, guestAccessToken: guestToken || undefined },
     });
     if (showSpinner) setLoading(false);
     if (fnErr || !res?.order) {
@@ -75,23 +77,27 @@ export function OrderStatusPage() {
     }
     const orderData = res as GuestOrderResponse;
     setData(orderData);
-    saveRecentOrder(store.id, {
-      orderId: orderData.order.id,
-      orderNumber: orderData.order.order_number,
-      guestToken,
-      createdAt: new Date().toISOString(),
-    });
+    if (guestToken) {
+      saveRecentOrder(store.id, {
+        orderId: orderData.order.id,
+        orderNumber: orderData.order.order_number,
+        guestToken,
+        createdAt: new Date().toISOString(),
+      });
+    }
   }
 
   useEffect(() => {
-    void loadOrder(true);
-  }, [orderId, guestToken]);
+    if (!authLoading) {
+      void loadOrder(true);
+    }
+  }, [orderId, guestToken, user?.id, authLoading]);
 
   async function handleDownload(grantId: string) {
     setBusy(true);
     setError(null);
     const { data: dl, error: dlErr } = await supabase.functions.invoke('issue-download-url', {
-      body: { grantId, guestAccessToken: guestToken },
+      body: { grantId, guestAccessToken: guestToken || undefined },
     });
     setBusy(false);
     if (dlErr || !dl?.signedUrl) {
@@ -134,9 +140,10 @@ export function OrderStatusPage() {
         Referência: <code>{data?.order.order_number ?? orderId}</code>
       </p>
 
-      {!guestToken && (
+      {!guestToken && !user && !authLoading && (
         <div className="alert alert-error" role="alert" style={{ marginTop: '1rem' }}>
-          Token de acesso convidado ausente. Utilize o link seguro enviado ao seu e-mail ou faça login.
+          Token de acesso ausente. Use o link completo do pedido ou{' '}
+          <Link to={`/loja/${store.slug}/meus-pedidos`}>recupere seu acesso pelo e-mail em Meus pedidos</Link>.
         </div>
       )}
 

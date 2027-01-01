@@ -17,36 +17,62 @@ Deno.serve(async (req) => {
 
   try {
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
+    const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
     const admin = createClient(supabaseUrl, serviceKey);
 
     const { orderId, guestAccessToken } = (await req.json()) as {
       orderId: string;
-      guestAccessToken: string;
+      guestAccessToken?: string;
     };
 
-    if (!orderId || !guestAccessToken) {
-      return new Response(JSON.stringify({ error: 'orderId e guestAccessToken obrigatórios' }), {
+    if (!orderId) {
+      return new Response(JSON.stringify({ error: 'orderId obrigatório' }), {
         status: 400,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
-    const tokenHash = await sha256Hex(guestAccessToken);
-
     const { data: order, error: ordErr } = await admin
       .from('orders')
-      .select('id, store_id, order_number, status, total, paid_amount, currency, guest_access_token_hash, guest_access_expires_at')
+      .select('id, store_id, customer_id, order_number, status, total, paid_amount, currency, guest_access_token_hash, guest_access_expires_at')
       .eq('id', orderId)
       .maybeSingle();
 
-    if (
-      ordErr ||
-      !order ||
-      order.guest_access_token_hash !== tokenHash ||
-      !order.guest_access_expires_at ||
-      new Date(order.guest_access_expires_at) <= new Date()
-    ) {
+    let authorized = false;
+    if (!ordErr && order && guestAccessToken) {
+      const tokenHash = await sha256Hex(guestAccessToken);
+      if (
+        order.guest_access_token_hash === tokenHash &&
+        order.guest_access_expires_at &&
+        new Date(order.guest_access_expires_at) > new Date()
+      ) {
+        authorized = true;
+      }
+    }
+
+    if (!authorized && !ordErr && order) {
+      const authHeader = req.headers.get('Authorization') ?? '';
+      if (authHeader.startsWith('Bearer ')) {
+        const userClient = createClient(supabaseUrl, anonKey, {
+          global: { headers: { Authorization: authHeader } },
+        });
+        const { data: userData } = await userClient.auth.getUser();
+        const authEmail = userData.user?.email?.trim().toLowerCase();
+        if (userData.user && authEmail) {
+          const { data: cust } = await admin
+            .from('customers')
+            .select('id, user_id, email_normalized')
+            .eq('id', order.customer_id)
+            .maybeSingle();
+          if (cust && (cust.user_id === userData.user.id || cust.email_normalized === authEmail)) {
+            authorized = true;
+          }
+        }
+      }
+    }
+
+    if (ordErr || !order || !authorized) {
       return new Response(JSON.stringify({ error: 'Pedido não encontrado ou token inválido' }), {
         status: 404,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },

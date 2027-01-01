@@ -51,6 +51,7 @@ Deno.serve(async (req) => {
 
   try {
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
+    const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
     const admin = createClient(supabaseUrl, serviceKey);
 
@@ -166,34 +167,58 @@ Deno.serve(async (req) => {
       return jsonResp({ requestId: createdReq.id, guestAccessToken: rawGuestToken }, 201);
     }
 
-    // Ações autenticadas via guestAccessToken
-    const { requestId, guestAccessToken } = payload as { requestId: string; guestAccessToken: string };
-    if (!requestId || !guestAccessToken) {
-      return jsonResp({ error: 'requestId e guestAccessToken obrigatórios' }, 400);
+    // Ações autenticadas via guestAccessToken OU sessão verificada por e-mail do cliente
+    const { requestId, guestAccessToken } = payload as { requestId: string; guestAccessToken?: string };
+    if (!requestId) {
+      return jsonResp({ error: 'requestId obrigatório' }, 400);
     }
 
-    const tokenHash = await sha256Hex(guestAccessToken);
     const { data: commReq, error: loadErr } = await admin
       .from('commission_requests')
       .select('id, store_id, customer_id, service_id, status, briefing_data, requested_due_date, accepted_quote_id, guest_access_token_hash, guest_access_expires_at, created_at')
       .eq('id', requestId)
       .maybeSingle();
 
-    if (
-      loadErr ||
-      !commReq ||
-      commReq.guest_access_token_hash !== tokenHash ||
-      !commReq.guest_access_expires_at ||
-      new Date(commReq.guest_access_expires_at) <= new Date()
-    ) {
-      return jsonResp({ error: 'Encomenda não encontrada ou token inválido' }, 404);
+    let authorized = false;
+    if (!loadErr && commReq && guestAccessToken) {
+      const tokenHash = await sha256Hex(guestAccessToken);
+      if (
+        commReq.guest_access_token_hash === tokenHash &&
+        commReq.guest_access_expires_at &&
+        new Date(commReq.guest_access_expires_at) > new Date()
+      ) {
+        authorized = true;
+      }
     }
 
-    const { data: customer } = await admin
-      .from('customers')
-      .select('id, name, email_normalized')
-      .eq('id', commReq.customer_id)
-      .maybeSingle();
+    const { data: customer } = commReq
+      ? await admin
+          .from('customers')
+          .select('id, user_id, name, email_normalized')
+          .eq('id', commReq.customer_id)
+          .maybeSingle()
+      : { data: null };
+
+    if (!authorized && commReq && customer) {
+      const authHeader = req.headers.get('Authorization') ?? '';
+      if (authHeader.startsWith('Bearer ')) {
+        const userClient = createClient(supabaseUrl, anonKey, {
+          global: { headers: { Authorization: authHeader } },
+        });
+        const { data: userData } = await userClient.auth.getUser();
+        const authEmail = userData.user?.email?.trim().toLowerCase();
+        if (
+          userData.user &&
+          (customer.user_id === userData.user.id || (authEmail && customer.email_normalized === authEmail))
+        ) {
+          authorized = true;
+        }
+      }
+    }
+
+    if (loadErr || !commReq || !authorized) {
+      return jsonResp({ error: 'Encomenda não encontrada ou acesso não autorizado' }, 404);
+    }
 
     if (action === 'send_message') {
       const body = String(payload.body ?? '').trim();

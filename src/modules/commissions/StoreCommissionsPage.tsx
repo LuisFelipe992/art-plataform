@@ -227,10 +227,15 @@ export function StoreCommissionsPage() {
 
       {recentCommissions.length > 0 && (
         <section className="card" aria-labelledby="recent-comm-title">
-          <h2 id="recent-comm-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <MessageSquare size={20} />
-            Suas Encomendas Recentes nesta Loja
-          </h2>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+            <h2 id="recent-comm-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', margin: 0 }}>
+              <MessageSquare size={20} />
+              Suas Encomendas Recentes nesta Loja
+            </h2>
+            <Link to={`/loja/${store.slug}/meus-pedidos`} style={{ fontSize: '0.88rem' }}>
+              Pediu em outro aparelho? Recuperar por e-mail →
+            </Link>
+          </div>
           <ul className="store-list" style={{ marginTop: '0.75rem' }}>
             {recentCommissions.map((c) => (
               <li key={c.requestId} className="store-item">

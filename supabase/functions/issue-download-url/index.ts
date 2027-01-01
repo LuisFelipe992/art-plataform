@@ -17,6 +17,7 @@ Deno.serve(async (req) => {
 
   try {
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
+    const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
     const admin = createClient(supabaseUrl, serviceKey);
 
@@ -91,6 +92,30 @@ Deno.serve(async (req) => {
           new Date(reqObj.guest_access_expires_at) > new Date()
         ) {
           authorized = true;
+        }
+      }
+    }
+
+    if (!authorized) {
+      const authHeader = req.headers.get('Authorization') ?? '';
+      if (authHeader.startsWith('Bearer ')) {
+        const userClient = createClient(supabaseUrl, anonKey, {
+          global: { headers: { Authorization: authHeader } },
+        });
+        const { data: userData } = await userClient.auth.getUser();
+        const authEmail = userData.user?.email?.trim().toLowerCase();
+        if (userData.user) {
+          const { data: cust } = await admin
+            .from('customers')
+            .select('id, user_id, email_normalized')
+            .eq('id', grantInfo.customer_id)
+            .maybeSingle();
+          if (
+            cust &&
+            (cust.user_id === userData.user.id || (authEmail && cust.email_normalized === authEmail))
+          ) {
+            authorized = true;
+          }
         }
       }
     }

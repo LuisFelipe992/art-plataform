@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Copy, Download, ExternalLink, MessageSquare, RefreshCw, RotateCcw, Send } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/modules/auth/AuthContext';
 import type { PublicStoreBundle } from '@/modules/storefront/storefrontService';
 import {
   acceptGuestCommissionQuote,
@@ -25,6 +26,7 @@ const PROVIDER_NAMES: Record<string, string> = {
 
 export function CommissionDetailPage() {
   const { store } = useOutletContext<PublicStoreBundle>();
+  const { user, loading: authLoading } = useAuth();
   const { requestId } = useParams<{ requestId: string }>();
   const [searchParams] = useSearchParams();
   const guestToken = searchParams.get('token') ?? '';
@@ -42,21 +44,23 @@ export function CommissionDetailPage() {
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   async function loadPortal(showSpinner = false) {
-    if (!requestId || !guestToken) return;
+    if (!requestId || (!guestToken && !user)) return;
     if (showSpinner) setLoading(true);
     setError(null);
     try {
-      const res = await fetchGuestCommissionDetail(requestId, guestToken);
+      const res = await fetchGuestCommissionDetail(requestId, guestToken || undefined);
       setData(res);
       if (res.connections.length > 0 && !selectedConnId) {
         setSelectedConnId(res.connections[0].id);
       }
-      saveRecentCommission(store.id, {
-        requestId: res.request.id,
-        serviceTitle: res.service?.title ?? res.request.briefing_data?.service_title ?? 'Encomenda',
-        guestToken,
-        createdAt: res.request.created_at,
-      });
+      if (guestToken) {
+        saveRecentCommission(store.id, {
+          requestId: res.request.id,
+          serviceTitle: res.service?.title ?? res.request.briefing_data?.service_title ?? 'Encomenda',
+          guestToken,
+          createdAt: res.request.created_at,
+        });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao carregar encomenda.');
     } finally {
@@ -65,25 +69,27 @@ export function CommissionDetailPage() {
   }
 
   useEffect(() => {
-    void loadPortal(true);
-  }, [requestId, guestToken]);
+    if (!authLoading) {
+      void loadPortal(true);
+    }
+  }, [requestId, guestToken, user?.id, authLoading]);
 
   // Atualização automática do chat + verificação de Pix pendente
   useEffect(() => {
-    if (!requestId || !guestToken) return;
+    if (!requestId || (!guestToken && !user)) return;
     const timer = setInterval(() => {
       void loadPortal(false);
     }, 8000);
     return () => clearInterval(timer);
-  }, [requestId, guestToken]);
+  }, [requestId, guestToken, user?.id]);
 
   async function handleSendMessage(e: FormEvent) {
     e.preventDefault();
-    if (!requestId || !guestToken || !chatBody.trim()) return;
+    if (!requestId || (!guestToken && !user) || !chatBody.trim()) return;
     setError(null);
     setBusy(true);
     try {
-      await sendGuestCommissionMessage(requestId, guestToken, chatBody);
+      await sendGuestCommissionMessage(requestId, guestToken || undefined, chatBody);
       setChatBody('');
       await loadPortal(false);
       chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -95,14 +101,14 @@ export function CommissionDetailPage() {
   }
 
   async function handleAcceptQuote(quoteId: string) {
-    if (!requestId || !guestToken) return;
+    if (!requestId || (!guestToken && !user)) return;
     setError(null);
     setFeedback(null);
     setBusy(true);
     try {
       await acceptGuestCommissionQuote(
         requestId,
-        guestToken,
+        guestToken || undefined,
         quoteId,
         selectedConnId || undefined,
         window.location.href
@@ -121,7 +127,7 @@ export function CommissionDetailPage() {
     setBusy(true);
     try {
       const { data: dl, error: dlErr } = await supabase.functions.invoke('issue-download-url', {
-        body: { grantId, guestAccessToken: guestToken },
+        body: { grantId, guestAccessToken: guestToken || undefined },
       });
       if (dlErr || !dl?.signedUrl) {
         throw new Error(dlErr?.message ?? dl?.error ?? 'Não foi possível gerar o download.');
@@ -137,12 +143,12 @@ export function CommissionDetailPage() {
 
   async function handleRequestRevision(e: FormEvent) {
     e.preventDefault();
-    if (!requestId || !guestToken) return;
+    if (!requestId || (!guestToken && !user)) return;
     setError(null);
     setFeedback(null);
     setBusy(true);
     try {
-      await requestGuestCommissionRevision(requestId, guestToken, revisionText);
+      await requestGuestCommissionRevision(requestId, guestToken || undefined, revisionText);
       setRevisionText('');
       setShowRevisionForm(false);
       setFeedback('Pedido de revisão enviado ao artista!');
@@ -155,12 +161,12 @@ export function CommissionDetailPage() {
   }
 
   async function handleApproveDelivery() {
-    if (!requestId || !guestToken) return;
+    if (!requestId || (!guestToken && !user)) return;
     setError(null);
     setFeedback(null);
     setBusy(true);
     try {
-      await approveGuestCommissionDelivery(requestId, guestToken);
+      await approveGuestCommissionDelivery(requestId, guestToken || undefined);
       setFeedback('Entrega aprovada! Obrigado pela encomenda.');
       await loadPortal(false);
     } catch (err) {
@@ -170,14 +176,21 @@ export function CommissionDetailPage() {
     }
   }
 
-  if (!guestToken) {
+  if (!guestToken && !user && !authLoading) {
     return (
       <section className="card">
         <h1>Acesso protegido</h1>
-        <p className="muted">Use o link completo com token recebido ao criar sua encomenda.</p>
-        <Link to={`/loja/${store.slug}/encomendas`} className="btn btn-secondary">
-          Voltar para encomendas
-        </Link>
+        <p className="muted">
+          Use o link completo salvo ao criar sua encomenda, ou recupere o acesso pelo e-mail usado no pedido (sem precisar de senha).
+        </p>
+        <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', marginTop: '1rem' }}>
+          <Link to={`/loja/${store.slug}/meus-pedidos`} className="btn btn-primary" style={{ textDecoration: 'none' }}>
+            Recuperar pelo meu e-mail
+          </Link>
+          <Link to={`/loja/${store.slug}/encomendas`} className="btn btn-secondary" style={{ textDecoration: 'none' }}>
+            Voltar para encomendas
+          </Link>
+        </div>
       </section>
     );
   }
@@ -229,6 +242,45 @@ export function CommissionDetailPage() {
 
         {error && <div className="alert alert-error" role="alert" style={{ marginTop: '1rem' }}>{error}</div>}
         {feedback && <div className="alert alert-success" role="status" style={{ marginTop: '1rem' }}>{feedback}</div>}
+
+        <div className="info-panel" style={{ marginTop: '1rem', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+          <div style={{ fontSize: '0.88rem' }}>
+            <strong>Quer continuar de outro aparelho ou não perder a conversa?</strong>
+            <div className="muted">
+              Neste navegador sua encomenda já fica salva automaticamente. Para abrir em outro celular/PC, copie o link abaixo ou recupere pelo e-mail.
+            </div>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ minHeight: '36px', fontSize: '0.84rem' }}
+              onClick={() => {
+                void navigator.clipboard?.writeText(window.location.href);
+                setFeedback('Link seguro da conversa copiado! Guarde com você.');
+              }}
+            >
+              <Copy size={14} />
+              Copiar link da conversa
+            </button>
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(`Acompanhar minha encomenda em ${store.name}: ${window.location.href}`)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-secondary"
+              style={{ minHeight: '36px', fontSize: '0.84rem', textDecoration: 'none' }}
+            >
+              Salvar no WhatsApp
+            </a>
+            <Link
+              to={`/loja/${store.slug}/meus-pedidos`}
+              className="btn btn-secondary"
+              style={{ minHeight: '36px', fontSize: '0.84rem', textDecoration: 'none' }}
+            >
+              Recuperar por e-mail
+            </Link>
+          </div>
+        </div>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.25rem', alignItems: 'start' }}>
