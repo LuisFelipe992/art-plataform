@@ -340,12 +340,15 @@ export function PaymentSettingsAdminTab({ storeId, storeSlug }: { storeId: strin
       {feedback && <div className="alert alert-success" role="status">{feedback}</div>}
 
       {regionTab === 'br' ? (
-        <div className="info-panel">
+        <div className="info-panel" style={{ borderLeftColor: '#067647' }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '1rem' }}>
             <div>
-              <h3 style={{ marginBottom: '0.25rem' }}>Pix Automático no Brasil (1 Clique)</h3>
+              <span className="badge" style={{ background: '#ecfdf3', color: '#067647', borderColor: '#abefc6', marginBottom: '0.45rem' }}>
+                OPÇÃO 1 • AUTOMÁTICA (RECOMENDADA)
+              </span>
+              <h3 style={{ marginBottom: '0.25rem' }}>Pix Automático no Brasil — Libera o download na hora</h3>
               <p className="muted" style={{ margin: 0 }}>
-                Conecte sua conta do Mercado Pago para gerar QR Code Pix na hora e liberar o download automaticamente quando o cliente pagar.
+                Conecte sua conta do Mercado Pago em 1 clique para gerar QR Code Pix na hora e liberar o produto automaticamente sem precisar confirmar manualmente.
               </p>
             </div>
             <button
@@ -361,15 +364,18 @@ export function PaymentSettingsAdminTab({ storeId, storeSlug }: { storeId: strin
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-          <div className="info-panel">
+          <div className="info-panel" style={{ borderLeftColor: '#067647' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.75rem' }}>
               <div>
+                <span className="badge" style={{ background: '#ecfdf3', color: '#067647', borderColor: '#abefc6', marginBottom: '0.45rem' }}>
+                  OPÇÃO 1 • AUTOMÁTICA (RECOMENDADA)
+                </span>
                 <h3 style={{ margin: '0 0 0.25rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                   <Sparkles size={18} />
-                  Receber em Dólar direto na sua Wise (via Lemon Squeezy — Cartão & PayPal)
+                  Cartão Internacional, Apple Pay & PayPal via Lemon Squeezy → Cai em US$ na Wise
                 </h3>
                 <p className="muted" style={{ margin: 0 }}>
-                  O dinheiro <strong>nunca passa pelo dono da plataforma</strong>: vai direto para a sua Lemon Squeezy (que já cuida dos impostos lá fora) e cai em <strong>US$ na sua conta Wise</strong>!
+                  O cliente paga e o download libera <strong>100% no automático</strong> (sem precisar confirmar na aba Pedidos). O lucro cai em <strong>US$ na sua conta Wise</strong> sem passar pelo dono da plataforma!
                 </p>
               </div>
               <button
@@ -482,12 +488,17 @@ export function PaymentSettingsAdminTab({ storeId, storeSlug }: { storeId: strin
       )}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.5rem' }}>
-        <form className="form-stack" style={{ marginTop: 0 }} onSubmit={handleSaveManual}>
-          <h3>{regionTab === 'intl' ? 'Wise Direto (Sem gateway • Confirmação Manual)' : 'Recebimento Direto no Brasil (Manual)'}</h3>
+        <form className="card form-stack" style={{ marginTop: 0, background: 'var(--color-surface-alt)' }} onSubmit={handleSaveManual}>
+          <div>
+            <span className="badge" style={{ marginBottom: '0.45rem' }}>
+              OPÇÃO 2 • MANUAL (CONFIRMAÇÃO PELO LOJISTA)
+            </span>
+            <h3 style={{ margin: 0 }}>{regionTab === 'intl' ? 'Wise Direto ou PayPal (Sem gateway)' : 'Pix Manual, Banco BR ou PayPal (Sem gateway)'}</h3>
+          </div>
           <p className="muted" style={{ margin: 0 }}>
             {regionTab === 'intl'
-              ? 'Receba transferências direto na sua conta Wise usando @wisetag ou dados USD/IBAN (ideal para clientes que já usam Wise; você confirma o recebimento na aba Pedidos).'
-              : 'Cadastre sua Chave Pix, Conta Bancária ou PayPal para receber diretamente e confirmar na aba Pedidos.'}
+              ? 'Receba transferência direto na sua Wise (@wisetag / dados USD / IBAN) ou PayPal. Como não há gateway automático, você confere o recebimento e confirma na aba Pedidos.'
+              : 'Cadastre sua Chave Pix, Conta Bancária ou PayPal.me para receber diretamente. Você confere no banco e confirma na aba Pedidos.'}
           </p>
 
           <div className="field">
@@ -619,10 +630,24 @@ export function PaymentSettingsAdminTab({ storeId, storeSlug }: { storeId: strin
             <p className="muted">Nenhuma forma de pagamento cadastrada ainda.</p>
           ) : (
             <ul className="store-list">
-              {connections.map((c) => (
+              {connections.map((c) => {
+                const isAuto = c.provider === 'mercado_pago' || c.provider === 'lemon_squeezy';
+                return (
                 <li key={c.id} className="store-item">
                   <div>
-                    <strong>{PROVIDER_LABELS[c.provider] ?? c.provider}</strong>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.45rem' }}>
+                      <strong>{PROVIDER_LABELS[c.provider] ?? c.provider}</strong>
+                      <span
+                        className="badge"
+                        style={
+                          isAuto
+                            ? { background: '#ecfdf3', color: '#067647', borderColor: '#abefc6' }
+                            : undefined
+                        }
+                      >
+                        {isAuto ? 'Automático' : 'Manual'}
+                      </span>
+                    </div>
                     <div className="muted">
                       {c.details?.holder_name ? `${c.details.holder_name} • ` : ''}
                       {c.external_account_reference ? `Conta: ${c.external_account_reference}` : c.status}
@@ -638,7 +663,8 @@ export function PaymentSettingsAdminTab({ storeId, storeSlug }: { storeId: strin
                     Remover
                   </button>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </div>
