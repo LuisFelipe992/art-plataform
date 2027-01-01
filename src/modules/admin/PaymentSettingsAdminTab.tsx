@@ -31,7 +31,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   mercado_pago: 'Mercado Pago (Pix Automático • R$)',
   pix_manual: 'Pix (Chave do Lojista • R$)',
   bank_transfer: 'Transferência Bancária (R$)',
-  paypal: 'PayPal',
+  paypal: 'PayPal (Confirmação Manual)',
   lemon_squeezy: 'Lemon Squeezy (Cartão / Apple Pay -> Wise USD)',
   wise_manual: 'Wise Direto (Transferência Internacional • US$)',
 };
@@ -76,6 +76,7 @@ export function PaymentSettingsAdminTab({ storeId, storeSlug }: { storeId: strin
       .from('payment_connections')
       .select('id, store_id, provider, status, external_account_reference, details')
       .eq('store_id', storeId)
+      .eq('status', 'active')
       .neq('provider', 'sandbox');
     if (err) {
       setError(err.message);
@@ -283,7 +284,23 @@ export function PaymentSettingsAdminTab({ storeId, storeSlug }: { storeId: strin
       .delete()
       .eq('id', id)
       .eq('store_id', storeId);
+
     if (delErr) {
+      // Se já houver pedidos/pagamentos vinculados (ON DELETE RESTRICT), desativa sem quebrar histórico
+      if (delErr.message.includes('foreign key') || delErr.code === '23503') {
+        const { error: updErr } = await supabase
+          .from('payment_connections')
+          .update({ status: 'disabled' })
+          .eq('id', id)
+          .eq('store_id', storeId);
+        if (updErr) {
+          setError(updErr.message);
+          return;
+        }
+        setFeedback('Forma de pagamento desativada na vitrine (histórico de pedidos anteriores preservado).');
+        await loadConnections();
+        return;
+      }
       setError(delErr.message);
       return;
     }
