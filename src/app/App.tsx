@@ -1,5 +1,7 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
 import { AuthProvider } from '@/modules/auth/AuthContext';
 import { ProtectedRoute } from '@/modules/auth/ProtectedRoute';
 
@@ -49,6 +51,20 @@ function RouteFallback() {
 }
 
 export function App() {
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    const listenerPromise = CapacitorApp.addListener('backButton', ({ canGoBack }) => {
+      if (canGoBack) {
+        window.history.back();
+      } else {
+        void CapacitorApp.exitApp();
+      }
+    });
+    return () => {
+      void listenerPromise.then((h) => h.remove());
+    };
+  }, []);
+
   return (
     <AuthProvider>
       <BrowserRouter>
